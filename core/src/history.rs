@@ -53,9 +53,9 @@ impl History {
     /// 識別子を保ったまま先頭に移して時刻を `copied_at` にする。
     /// 空文字列は追加しない。
     /// 件数が上限を超えたら、古い項目から消える。
-    pub fn add(&mut self, text: String, copied_at: SystemTime) {
+    pub fn add(&mut self, text: String, copied_at: SystemTime) -> Result<(), HistoryError> {
         if text.is_empty() {
-            return;
+            return Ok(());
         }
 
         let entry = match self.entries.iter().position(|e| e.text == text) {
@@ -78,6 +78,8 @@ impl History {
 
         self.entries.push_front(entry);
         self.entries.truncate(self.limit);
+
+        Ok(())
     }
 
     /// 全項目を新しい順に返す。
@@ -101,8 +103,10 @@ impl History {
     }
 
     /// 全項目を削除する。
-    pub fn clear(&mut self) {
+    pub fn clear(&mut self) -> Result<(), HistoryError> {
         self.entries.clear();
+
+        Ok(())
     }
 }
 
@@ -147,8 +151,8 @@ mod tests {
     fn 追加したテキストは先頭に入り_新しい順に取得できる() {
         let mut history = History::new();
 
-        history.add("a".to_string(), at(1));
-        history.add("b".to_string(), at(2));
+        history.add("a".to_string(), at(1)).unwrap();
+        history.add("b".to_string(), at(2)).unwrap();
 
         assert_eq!(texts(&history), ["b", "a"]);
     }
@@ -157,8 +161,8 @@ mod tests {
     fn 項目は識別子とテキストと最後にコピーされた時刻を持つ() {
         let mut history = History::new();
 
-        history.add("a".to_string(), at(1));
-        history.add("b".to_string(), at(2));
+        history.add("a".to_string(), at(1)).unwrap();
+        history.add("b".to_string(), at(2)).unwrap();
 
         let entries = history.entries();
         assert_eq!(entries[0].text, "b");
@@ -171,11 +175,11 @@ mod tests {
     #[test]
     fn 同じテキストを追加すると_項目を増やさず先頭に移す() {
         let mut history = History::new();
-        history.add("a".to_string(), at(1));
-        history.add("b".to_string(), at(2));
+        history.add("a".to_string(), at(1)).unwrap();
+        history.add("b".to_string(), at(2)).unwrap();
         let id_of_a = history.entries()[1].id;
 
-        history.add("a".to_string(), at(3));
+        history.add("a".to_string(), at(3)).unwrap();
 
         let entries = history.entries();
         assert_eq!(texts(&history), ["a", "b"]);
@@ -187,9 +191,9 @@ mod tests {
     fn 上限を超えると古い項目から消える() {
         let mut history = History::with_limit(2);
 
-        history.add("a".to_string(), at(1));
-        history.add("b".to_string(), at(2));
-        history.add("c".to_string(), at(3));
+        history.add("a".to_string(), at(1)).unwrap();
+        history.add("b".to_string(), at(2)).unwrap();
+        history.add("c".to_string(), at(3)).unwrap();
 
         assert_eq!(texts(&history), ["c", "b"]);
     }
@@ -197,10 +201,10 @@ mod tests {
     #[test]
     fn 上限に達していても_既にあるテキストの追加では何も消えない() {
         let mut history = History::with_limit(2);
-        history.add("a".to_string(), at(1));
-        history.add("b".to_string(), at(2));
+        history.add("a".to_string(), at(1)).unwrap();
+        history.add("b".to_string(), at(2)).unwrap();
 
-        history.add("a".to_string(), at(3));
+        history.add("a".to_string(), at(3)).unwrap();
 
         assert_eq!(texts(&history), ["a", "b"]);
     }
@@ -210,7 +214,7 @@ mod tests {
         let mut history = History::new();
 
         for i in 0..1001 {
-            history.add(i.to_string(), at(i));
+            history.add(i.to_string(), at(i)).unwrap();
         }
 
         let entries = history.entries();
@@ -222,8 +226,8 @@ mod tests {
     #[test]
     fn 項目を_1_件削除できる() {
         let mut history = History::new();
-        history.add("a".to_string(), at(1));
-        history.add("b".to_string(), at(2));
+        history.add("a".to_string(), at(1)).unwrap();
+        history.add("b".to_string(), at(2)).unwrap();
         let id_of_a = history.entries()[1].id;
 
         let result = history.remove(id_of_a);
@@ -235,10 +239,10 @@ mod tests {
     #[test]
     fn 無い項目の削除は失敗し_履歴は変わらない() {
         let mut history = History::new();
-        history.add("a".to_string(), at(1));
+        history.add("a".to_string(), at(1)).unwrap();
         let id_of_a = history.entries()[0].id;
         history.remove(id_of_a).unwrap();
-        history.add("b".to_string(), at(2));
+        history.add("b".to_string(), at(2)).unwrap();
 
         let result = history.remove(id_of_a);
 
@@ -249,10 +253,10 @@ mod tests {
     #[test]
     fn 履歴を全部消せる() {
         let mut history = History::new();
-        history.add("a".to_string(), at(1));
-        history.add("b".to_string(), at(2));
+        history.add("a".to_string(), at(1)).unwrap();
+        history.add("b".to_string(), at(2)).unwrap();
 
-        history.clear();
+        history.clear().unwrap();
 
         assert_eq!(texts(&history), [] as [&str; 0]);
     }
@@ -260,11 +264,11 @@ mod tests {
     #[test]
     fn 全部消した後に追加した項目は_消す前の項目と識別子が重ならない() {
         let mut history = History::new();
-        history.add("a".to_string(), at(1));
+        history.add("a".to_string(), at(1)).unwrap();
         let id_before = history.entries()[0].id;
-        history.clear();
+        history.clear().unwrap();
 
-        history.add("a".to_string(), at(2));
+        history.add("a".to_string(), at(2)).unwrap();
 
         assert_ne!(history.entries()[0].id, id_before);
     }
@@ -273,7 +277,7 @@ mod tests {
     fn 空文字列は追加しない() {
         let mut history = History::new();
 
-        history.add(String::new(), at(1));
+        history.add(String::new(), at(1)).unwrap();
 
         assert_eq!(texts(&history), [] as [&str; 0]);
     }
@@ -282,8 +286,8 @@ mod tests {
     fn 空白だけのテキストは追加する() {
         let mut history = History::new();
 
-        history.add(" ".to_string(), at(1));
-        history.add("\n".to_string(), at(2));
+        history.add(" ".to_string(), at(1)).unwrap();
+        history.add("\n".to_string(), at(2)).unwrap();
 
         assert_eq!(texts(&history), ["\n", " "]);
     }
