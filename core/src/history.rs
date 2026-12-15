@@ -14,8 +14,10 @@ use store::Store;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct EntryId(u64);
 
+uniffi::custom_newtype!(EntryId, u64);
+
 /// 履歴の 1 項目。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct Entry {
     pub id: EntryId,
 
@@ -189,7 +191,7 @@ fn fold_case(text: &str) -> String {
 }
 
 /// [`History`] の操作の失敗。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Error)]
 pub enum HistoryError {
     /// 指定した識別子の項目が無い。上限を超えて消えた項目もこれになる。
     EntryNotFound,

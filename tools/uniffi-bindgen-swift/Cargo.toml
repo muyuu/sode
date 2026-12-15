@@ -1,0 +1,9 @@
+[package]
+name = "uniffi-bindgen-swift"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+# コアが使う uniffi と同じ版にする。版が違うと、コアのライブラリを読めない。
+uniffi = { version = "0.32.2", features = ["cli"] }

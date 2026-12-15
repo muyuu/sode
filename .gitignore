@@ -1,1 +1,6 @@
 /target
+
+# apps/macos/generate-bindings.sh が生成する。
+/apps/macos/SodeCore/Generated/
+
+.build/
