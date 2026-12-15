@@ -129,6 +129,24 @@ impl History {
         self.entries.iter().cloned().collect()
     }
 
+    /// `query` の語をすべてテキストに含む項目を、新しい順に返す。
+    ///
+    /// `query` は空白（全角スペースを含む）で語に区切る。語の順序や、テキストの中での
+    /// 位置は問わない。語が 1 つも無い（空、または空白だけの）ときは、
+    /// [`History::entries`] と同じく全項目を返す。
+    ///
+    /// 大文字と小文字は、ASCII 以外の文字も含めて区別しない。
+    /// ひらがなとカタカナ、全角と半角は区別する。
+    pub fn search(&self, query: &str) -> Vec<Entry> {
+        let terms: Vec<String> = query.split_whitespace().map(fold_case).collect();
+
+        self.entries
+            .iter()
+            .filter(|e| contains_all(&e.text, &terms))
+            .cloned()
+            .collect()
+    }
+
     /// `id` の項目を削除する。
     ///
     /// その項目が無いときは [`HistoryError::EntryNotFound`] を、
@@ -155,6 +173,19 @@ impl History {
 
         Ok(())
     }
+}
+
+/// `terms` は [`fold_case`] を通した語。
+fn contains_all(text: &str, terms: &[String]) -> bool {
+    let text = fold_case(text);
+
+    terms.iter().all(|term| text.contains(term.as_str()))
+}
+
+// `str::to_lowercase` は語末の Σ だけを ς にするので、同じ文字が位置によって
+// 一致しなくなる。位置に依らないよう 1 文字ずつ変換する。
+fn fold_case(text: &str) -> String {
+    text.chars().flat_map(char::to_lowercase).collect()
 }
 
 /// [`History`] の操作の失敗。
@@ -217,6 +248,20 @@ mod tests {
         let history = History::open_with_limit(store_path(&dir), limit).unwrap();
 
         (dir, history)
+    }
+
+    /// `texts` を先頭から順に追加した履歴。後ろのものほど新しい。
+    fn history_of(texts: &[&str]) -> (TempDir, History) {
+        let (dir, mut history) = open_new(DEFAULT_LIMIT);
+        for (i, text) in texts.iter().enumerate() {
+            history.add(text.to_string(), at(i as u64)).unwrap();
+        }
+
+        (dir, history)
+    }
+
+    fn found(history: &History, query: &str) -> Vec<String> {
+        history.search(query).into_iter().map(|e| e.text).collect()
     }
 
     #[test]
@@ -582,5 +627,63 @@ mod tests {
         history.add("\n".to_string(), at(2)).unwrap();
 
         assert_eq!(texts(&history), ["\n", " "]);
+    }
+
+    #[test]
+    fn 文字列で検索すると_それを含む項目だけを新しい順に取得できる() {
+        let (_dir, history) = history_of(&["apple pie", "banana", "pineapple"]);
+
+        assert_eq!(found(&history, "apple"), ["pineapple", "apple pie"]);
+        assert_eq!(found(&history, "cherry"), [] as [&str; 0]);
+    }
+
+    #[test]
+    fn 検索は大文字と小文字を区別しない() {
+        let (_dir, history) = history_of(&["Hello World", "other"]);
+
+        assert_eq!(found(&history, "hello"), ["Hello World"]);
+        assert_eq!(found(&history, "WORLD"), ["Hello World"]);
+    }
+
+    #[test]
+    fn 検索は_ascii_以外の文字でも大文字と小文字を区別しない() {
+        let (_dir, history) = history_of(&["École", "ＡＢＣ", "ΟΔΟΣ", "other"]);
+
+        assert_eq!(found(&history, "école"), ["École"]);
+        assert_eq!(found(&history, "ÉCOLE"), ["École"]);
+        assert_eq!(found(&history, "ａｂｃ"), ["ＡＢＣ"]);
+        assert_eq!(found(&history, "σ"), ["ΟΔΟΣ"]);
+    }
+
+    #[test]
+    fn 空白で区切った複数の語で検索すると_すべての語を含む項目に絞る() {
+        let (_dir, history) = history_of(&["git commit", "git push origin", "commit log"]);
+
+        assert_eq!(found(&history, "git commit"), ["git commit"]);
+        assert_eq!(found(&history, "origin git"), ["git push origin"]);
+        assert_eq!(found(&history, "  git \t push\n"), ["git push origin"]);
+        assert_eq!(found(&history, "git log"), [] as [&str; 0]);
+    }
+
+    #[test]
+    fn 検索の語は全角スペースでも区切れる() {
+        let (_dir, history) = history_of(&["東京都 渋谷区", "東京都 港区", "大阪府"]);
+
+        assert_eq!(found(&history, "渋谷\u{3000}東京"), ["東京都 渋谷区"]);
+    }
+
+    #[test]
+    fn 空の文字列で検索すると_全件を返す() {
+        let (_dir, history) = history_of(&["a", "b", " "]);
+
+        assert_eq!(history.search(""), history.entries());
+        assert_eq!(found(&history, ""), [" ", "b", "a"]);
+    }
+
+    #[test]
+    fn 空白だけの文字列で検索すると_全件を返す() {
+        let (_dir, history) = history_of(&["a", "b"]);
+
+        assert_eq!(found(&history, " \u{3000}\t"), ["b", "a"]);
     }
 }
