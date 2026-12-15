@@ -362,6 +362,18 @@ mod tests {
     }
 
     #[test]
+    fn 保存先が履歴のものでない_sqlite_のファイルのときは_壊れているとして失敗し_中身に触れない() {
+        let dir = tempfile::tempdir().unwrap();
+        tamper(&dir, "CREATE TABLE other (value TEXT)");
+        let before = std::fs::read(store_path(&dir)).unwrap();
+
+        let result = History::open(store_path(&dir));
+
+        assert!(matches!(result, Err(HistoryError::StorageCorrupted { .. })));
+        assert_eq!(std::fs::read(store_path(&dir)).unwrap(), before);
+    }
+
+    #[test]
     fn 保存先が知らない版のときは_壊れているとして失敗する() {
         let dir = tempfile::tempdir().unwrap();
         drop(History::open(store_path(&dir)).unwrap());

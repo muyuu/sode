@@ -47,7 +47,18 @@ impl Store {
 
         let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
         match version {
-            0 => conn.execute_batch(SCHEMA)?,
+            // 版が 0 なのは、新しく作られた空のファイルか、履歴のものでない SQLite のファイル。
+            0 => {
+                let objects: i64 =
+                    conn.query_row("SELECT COUNT(*) FROM sqlite_master", [], |row| row.get(0))?;
+                if objects != 0 {
+                    return Err(HistoryError::StorageCorrupted {
+                        message: "not a history file".to_string(),
+                    });
+                }
+
+                conn.execute_batch(SCHEMA)?;
+            }
             SCHEMA_VERSION => {}
             _ => {
                 return Err(HistoryError::StorageCorrupted {
