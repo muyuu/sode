@@ -80,5 +80,5 @@ powershell -ExecutionPolicy Bypass -File apps\windows\generate-bindings.ps1
 ```
 
 ```powershell
-dotnet test apps\windows\Sode.slnx
+dotnet test --solution apps\windows\Sode.slnx
 ```

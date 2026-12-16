@@ -57,6 +57,7 @@ sode は、OS に依存しないコアと、OS ごとのアプリで構成する
   - 時刻は `DateTime`。渡すときは UTC のものを渡す。現地時刻のものは、UTC として読まれてずれる。細かさは 100 ナノ秒まで。
   - 並びは配列。配列を持つ型（ファイルの項目の内容）は、`==` では参照で比べられる。
   - `History` は、`Dispose` するまで保存先のファイルを開いている。
+- テストは xUnit で書き、Microsoft.Testing.Platform で実行する。`dotnet test` がそれを使う指定は、リポのルートの `global.json` に書く。`dotnet test` は、実行した場所から上へ `global.json` を探す。
 - コアを変更したら、生成し直す。
 
 ## macOS アプリ
