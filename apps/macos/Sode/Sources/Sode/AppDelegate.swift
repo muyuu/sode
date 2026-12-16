@@ -6,11 +6,11 @@ import os
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    private let logger = Logger(subsystem: "io.github.muyuu.sode", category: "history")
+    private let logger = Logger(subsystem: "io.github.muyuu.sode", category: "app")
 
     private var statusItem: NSStatusItem?
     private var monitor: ClipboardMonitor?
-    private var historyPanel: HistoryPanelController?
+    private var launcherPanel: LauncherPanelController?
     private var hotKey: GlobalHotKey?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -37,33 +37,55 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         monitor.start()
         self.monitor = monitor
 
-        let picker = HistoryPicker(history: history, pasteboard: NSPasteboard.general)
-        let historyPanel = HistoryPanelController(picker: picker) { [weak self] in
-            self?.pasteToFrontmostApp()
+        let applications = InstalledApplications()
+        // 最初にランチャーを出したときに、もう並べられるようにしておく。
+        applications.reload()
+
+        let launcher = Launcher(
+            applications: applications, history: history, pasteboard: NSPasteboard.general)
+        let launcherPanel = LauncherPanelController(launcher: launcher) { [weak self] action in
+            switch action {
+            case .openApplication(let application): self?.open(application)
+            case .pasteClipboard: self?.pasteToFrontmostApp()
+            }
         }
-        self.historyPanel = historyPanel
+        self.launcherPanel = launcherPanel
 
         do {
-            hotKey = try GlobalHotKey(keyCode: kVK_ANSI_V, modifiers: cmdKey | shiftKey) {
-                historyPanel.toggle()
+            hotKey = try GlobalHotKey(keyCode: kVK_Space, modifiers: optionKey) {
+                launcherPanel.toggle()
             }
         } catch {
-            // 一覧はメニューからも開けるので、常駐は続ける。
+            // ランチャーはメニューからも出せるので、常駐は続ける。
             logger.error("ホットキーを登録できない: \(String(describing: error), privacy: .public)")
         }
 
         statusItem = makeStatusItem()
     }
 
-    /// 起動中にもう一度開かれたら、一覧を出す。
+    /// 起動中にもう一度開かれたら、ランチャーを出す。
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        historyPanel?.show()
+        launcherPanel?.show()
 
         return false
     }
 
-    @objc private func showHistory() {
-        historyPanel?.show()
+    @objc private func showLauncher() {
+        launcherPanel?.show()
+    }
+
+    /// アプリを起動する。起動済みなら前面に出す。開けないときは、理由を表示する。
+    private func open(_ application: Application) {
+        NSWorkspace.shared.openApplication(
+            at: application.url, configuration: NSWorkspace.OpenConfiguration()
+        ) { [weak self] _, error in
+            guard let error else { return }
+
+            let reason = error.localizedDescription
+            DispatchQueue.main.async {
+                self?.showCannotOpen(application, reason: reason)
+            }
+        }
     }
 
     /// クリップボードの内容を、前面のアプリに貼り付ける。許可が無いときは、設定へ案内する。
@@ -74,7 +96,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
-        // 一覧は、前面のアプリを前面にしたまま出る。このアプリが前面になっているのは、
+        // ランチャーは、前面のアプリを前面にしたまま出る。このアプリが前面になっているのは、
         // もう一度開かれたときや、案内を出した後。隠れると、直前のアプリが前面に戻る。
         if NSApp.isActive {
             NSApp.hide(nil)
@@ -101,10 +123,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let menu = NSMenu()
 
         // ここのキーは、メニューが開いている間だけ効く。ホットキーと同じ表示にして、覚えられるようにする。
-        let showHistory = menu.addItem(
-            withTitle: "履歴を開く", action: #selector(showHistory), keyEquivalent: "v")
-        showHistory.keyEquivalentModifierMask = [.command, .shift]
-        showHistory.target = self
+        let showLauncher = menu.addItem(
+            withTitle: "ランチャーを開く", action: #selector(showLauncher), keyEquivalent: " ")
+        showLauncher.keyEquivalentModifierMask = [.option]
+        showLauncher.target = self
 
         menu.addItem(.separator())
         menu.addItem(
@@ -113,6 +135,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         item.menu = menu
 
         return item
+    }
+
+    private func showCannotOpen(_ application: Application, reason: String) {
+        logger.error("アプリを開けない: \(reason, privacy: .public)")
+
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "「\(application.name)」を開けませんでした"
+        alert.informativeText = reason
+        alert.addButton(withTitle: "OK")
+
+        NSApp.activate(ignoringOtherApps: true)
+        alert.runModal()
     }
 
     private func showCannotOpenHistory(at path: String, error: any Error) {

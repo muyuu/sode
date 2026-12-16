@@ -1,0 +1,196 @@
+import Foundation
+import SodeCore
+
+/// ランチャーを出してから、何かを確定するか閉じるまでの状態。
+///
+/// 出すたびに `open()` を呼び、入力に応じて `setQuery(_:)` と選択を動かし、`confirm()` で確定する。
+/// 確定せずに閉じるときは、何も呼ばなくてよい。
+@MainActor
+public final class Launcher {
+    /// 入力が何を絞り込むか。
+    public enum Mode: Equatable, Sendable {
+        /// 最初の状態。入力はアプリを絞り込み、キーワードで他の状態に入る。
+        case root
+
+        /// クリップボード履歴の一覧。
+        case history
+    }
+
+    /// 最初の状態で打って確定すると、`mode` に入る語。
+    public struct Keyword: Equatable, Sendable {
+        public let word: String
+        public let mode: Mode
+    }
+
+    /// 一覧の 1 行。
+    public enum Row {
+        case keyword(Keyword)
+        case application(Application)
+        case entry(Entry)
+    }
+
+    /// 一覧に行が無い理由。
+    public enum EmptyReason: Equatable, Sendable {
+        /// 今の `mode` に、選べるものが 1 つも無い。
+        case noItems
+
+        /// 入力に一致するものが無い。
+        case noMatch
+    }
+
+    /// `confirm()` の結果、呼び出し側が続けて行うこと。
+    public enum Outcome: Equatable, Sendable {
+        /// 何も確定していない。ランチャーは出したままにする。
+        case nothing
+
+        /// `mode` が変わり、入力が空になった。ランチャーは出したままにする。
+        case enteredMode
+
+        /// ランチャーを閉じて、`Action` を行う。
+        case finished(Action)
+    }
+
+    /// ランチャーを閉じた後に行うこと。
+    public enum Action: Equatable, Sendable {
+        /// このアプリを開く。
+        case openApplication(Application)
+
+        /// クリップボードの内容を、使っていたアプリに貼り付ける。
+        case pasteClipboard
+    }
+
+    /// 最初の状態で使えるキーワード。
+    public static let keywords = [Keyword(word: "cb", mode: .history)]
+
+    public private(set) var mode = Mode.root
+
+    public private(set) var query = ""
+
+    public private(set) var rows: [Row] = []
+
+    /// 選ばれている行の `rows` での位置。`rows` が空の間は `nil`。
+    public private(set) var selectedIndex: Int?
+
+    /// `rows` が空の理由。空でない間は `nil`。
+    public private(set) var emptyReason: EmptyReason?
+
+    private let applications: any ApplicationCatalog
+    private let historyPicker: HistoryPicker
+
+    /// アプリは `applications` から、履歴の項目は `history` から並べる。
+    /// 確定した履歴の項目は `pasteboard` に書く。
+    public init(applications: any ApplicationCatalog, history: History, pasteboard: any Pasteboard)
+    {
+        self.applications = applications
+        self.historyPicker = HistoryPicker(history: history, pasteboard: pasteboard)
+
+        enter(.root)
+    }
+
+    /// 最初の状態にして、入力を空にする。アプリの探し直しも始める。
+    public func open() {
+        // 入れたばかりのアプリは、打ち終える頃には並ぶ。出すのを探し終わるまで待たせない。
+        applications.reload()
+
+        enter(.root)
+    }
+
+    /// 入力を `query` にして、一覧を絞り直し、先頭を選ぶ。
+    ///
+    /// 最初の状態では、アプリを名前で絞る。入力が空の間はアプリを並べず、キーワードを並べる。
+    /// 入力がキーワードそのもののときは、そのキーワードをアプリより上に並べる。
+    /// 履歴の一覧では、履歴の検索で絞る。
+    public func setQuery(_ query: String) {
+        self.query = query
+
+        switch mode {
+        case .root:
+            rows = rootRows(for: query)
+            emptyReason = rows.isEmpty ? .noMatch : nil
+
+        case .history:
+            historyPicker.setQuery(query)
+            rows = historyPicker.entries.map(Row.entry)
+            emptyReason =
+                switch historyPicker.emptyReason {
+                case .noHistory: .noItems
+                case .noMatch: .noMatch
+                case nil: nil
+                }
+        }
+
+        selectedIndex = rows.isEmpty ? nil : 0
+    }
+
+    /// 選択を 1 つ下の行へ動かす。最後の行を選んでいるときは動かない。
+    public func selectNext() {
+        guard let selectedIndex else { return }
+
+        select(at: selectedIndex + 1)
+    }
+
+    /// 選択を 1 つ上の行へ動かす。先頭の行を選んでいるときは動かない。
+    public func selectPrevious() {
+        guard let selectedIndex else { return }
+
+        select(at: selectedIndex - 1)
+    }
+
+    /// `rows` の `index` の位置の行を選ぶ。範囲の外のときは何もしない。
+    public func select(at index: Int) {
+        guard rows.indices.contains(index) else { return }
+
+        selectedIndex = index
+    }
+
+    /// 選ばれている行を確定する。行が無いときは、何もせずに `.nothing` を返す。
+    ///
+    /// 履歴の項目は、返す前にクリップボードに入り、履歴の先頭に移っている。
+    public func confirm() -> Outcome {
+        guard let selectedIndex else { return .nothing }
+
+        switch rows[selectedIndex] {
+        case .keyword(let keyword):
+            enter(keyword.mode)
+            return .enteredMode
+
+        case .application(let application):
+            return .finished(.openApplication(application))
+
+        case .entry:
+            historyPicker.select(at: selectedIndex)
+            return historyPicker.confirm() == nil ? .nothing : .finished(.pasteClipboard)
+        }
+    }
+
+    /// 入力が空のときに、最初の状態へ戻る。戻ったら `true`。
+    ///
+    /// 入力が残っているときと、最初の状態にいるときは、何もせずに `false` を返す。
+    public func leaveMode() -> Bool {
+        guard mode != .root, query.isEmpty else { return false }
+
+        enter(.root)
+        return true
+    }
+
+    private func enter(_ mode: Mode) {
+        self.mode = mode
+
+        setQuery("")
+    }
+
+    private func rootRows(for query: String) -> [Row] {
+        let word = query.trimmingCharacters(in: .whitespaces)
+        if word.isEmpty {
+            return Self.keywords.map(Row.keyword)
+        }
+
+        let keywords = Self.keywords.filter { $0.word.caseInsensitiveCompare(word) == .orderedSame }
+
+        let candidates = applications.applications
+        let ranked = rankByName(
+            query: query, candidates: candidates.map { [$0.name] + $0.otherNames })
+
+        return keywords.map(Row.keyword) + ranked.map { .application(candidates[Int($0)]) }
+    }
+}
