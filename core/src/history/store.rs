@@ -1,14 +1,17 @@
 use std::collections::HashMap;
-use std::fs;
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
-use rusqlite::{Connection, ErrorCode, OptionalExtension, Row, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 
 use super::{Clip, Content, Entry, EntryId, HistoryError};
+use crate::storage::{self, Schema, StorageError};
 
-// 添字 n の手順が、版 n の保存先を版 n + 1 にする。版 0 は空のファイル。
-// 手順を書き換えると、その版で作られた保存先と形が食い違う。形を変えるときは、末尾に手順を足す。
+const SCHEMA: Schema = Schema {
+    table: "entries",
+    migrations: &MIGRATIONS,
+};
+
 const MIGRATIONS: [&str; 2] = [
     // id は AUTOINCREMENT にして、消えた項目の値が再利用されないようにする。
     // 並び順は position で持つ。copied_at は時計の巻き戻りで前後しうるため、順序に使わない。
@@ -60,46 +63,11 @@ pub(super) struct Store {
 impl Store {
     /// 古い版の保存先は、今の版に移行する。移行に失敗したときは、保存先は元の版のまま変わらない。
     pub(super) fn open(path: &Path) -> Result<Self, HistoryError> {
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).map_err(|e| HistoryError::StorageUnavailable {
-                message: e.to_string(),
-            })?;
-        }
-
-        let mut conn = Connection::open(path)?;
+        let conn = storage::open(path, &SCHEMA)?;
 
         // 項目を消したときに、その画像のデータとファイルのパスも消えるようにする。
         // SQLite は、接続ごとに有効にしないと外部キーを見ない。
         conn.pragma_update(None, "foreign_keys", true)?;
-
-        let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-        let version = usize::try_from(version)
-            .ok()
-            .filter(|version| *version <= MIGRATIONS.len())
-            .ok_or_else(|| HistoryError::StorageCorrupted {
-                message: format!("unknown schema version {version}"),
-            })?;
-
-        // 版が 0 なのは、新しく作られた空のファイルか、履歴のものでない SQLite のファイル。
-        if version == 0 {
-            let objects: i64 =
-                conn.query_row("SELECT COUNT(*) FROM sqlite_master", [], |row| row.get(0))?;
-            if objects != 0 {
-                return Err(HistoryError::StorageCorrupted {
-                    message: "not a history file".to_string(),
-                });
-            }
-        }
-
-        // 版の番号も同じトランザクションで書くので、途中で失敗すると手順ごと元に戻る。
-        for (from, migration) in MIGRATIONS.iter().enumerate().skip(version) {
-            let tx = conn.transaction()?;
-
-            tx.execute_batch(migration)?;
-            tx.pragma_update(None, "user_version", from as i64 + 1)?;
-
-            tx.commit()?;
-        }
 
         Ok(Self { conn })
     }
@@ -361,25 +329,17 @@ fn decode_time(secs: i64, nanos: u32) -> Result<SystemTime, HistoryError> {
         })
 }
 
+impl From<StorageError> for HistoryError {
+    fn from(error: StorageError) -> Self {
+        match error {
+            StorageError::Unavailable { message } => Self::StorageUnavailable { message },
+            StorageError::Corrupted { message } => Self::StorageCorrupted { message },
+        }
+    }
+}
+
 impl From<rusqlite::Error> for HistoryError {
     fn from(error: rusqlite::Error) -> Self {
-        let message = error.to_string();
-
-        let corrupted = match &error {
-            rusqlite::Error::SqliteFailure(failure, _) => matches!(
-                failure.code,
-                ErrorCode::NotADatabase | ErrorCode::DatabaseCorrupt
-            ),
-            rusqlite::Error::FromSqlConversionFailure(..)
-            | rusqlite::Error::InvalidColumnType(..)
-            | rusqlite::Error::IntegralValueOutOfRange(..) => true,
-            _ => false,
-        };
-
-        if corrupted {
-            Self::StorageCorrupted { message }
-        } else {
-            Self::StorageUnavailable { message }
-        }
+        StorageError::from(error).into()
     }
 }
