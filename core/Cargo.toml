@@ -3,8 +3,16 @@ name = "sode-core"
 version = "0.1.0"
 edition = "2024"
 
+[lib]
+# staticlib は、アプリに静的リンクするためと、バインディングの生成器に読ませるため。
+crate-type = ["lib", "staticlib"]
+
 [dependencies]
 rusqlite = { version = "0.44.0", features = ["bundled"] }
+
+# バインディングの生成器は、言語ごとに対応する uniffi の版が決まっている。
+# 上げるときは、使っている生成器のすべてが対応している版にする。
+uniffi = { version = "0.32.2", default-features = false }
 
 [dev-dependencies]
 tempfile = "3.27.0"
