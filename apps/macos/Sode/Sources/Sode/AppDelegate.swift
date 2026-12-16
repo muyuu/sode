@@ -14,6 +14,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var settingsWindow: ResidentWindow?
     private var launcherMenuItem: NSMenuItem?
 
+    private var snippetManagerView: SnippetManagerView?
+    private var snippetsWindow: ResidentWindow?
+
+    /// スニペットを開けなかった理由。開けたときは `nil`。
+    private var snippetsFailure: String?
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         let path = Self.historyPath
 
@@ -70,6 +76,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             title: "sode の設定",
             content: SettingsView(hotKeySetting: hotKeySetting, layout: CurrentKeyboardLayout()))
 
+        openSnippets()
+
         NSApp.mainMenu = makeMainMenu()
         statusItem = makeStatusItem()
         showHotKeyInMenu()
@@ -88,6 +96,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func showSettings() {
         settingsWindow?.show()
+    }
+
+    @objc private func showSnippets() {
+        guard let snippetsWindow else {
+            showCannotOpenSnippets()
+            return
+        }
+
+        snippetsWindow.show()
+    }
+
+    /// 保存できない変更が管理のウインドウに残っているときは、終了をやめて、そのウインドウを出す。
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let snippetManagerView, !snippetManagerView.finishEditing() else {
+            return .terminateNow
+        }
+
+        snippetsWindow?.show()
+        return .terminateCancel
+    }
+
+    /// スニペットを開いて、管理のウインドウを作る。
+    ///
+    /// 開けないときも、常駐は続ける。履歴の記録と貼り付けは、スニペットが無くても働く。
+    /// 理由は、スニペットを使おうとしたときに伝える。
+    private func openSnippets() {
+        let path = Self.snippetsPath
+
+        let snippets: Snippets
+        do {
+            snippets = try Snippets.open(path: path)
+        } catch {
+            logger.error("スニペットを開けない: \(String(describing: error), privacy: .public)")
+            snippetsFailure = "\(path)\n\n\(Self.reason(error))"
+            return
+        }
+
+        let view = SnippetManagerView(manager: SnippetManager(snippets: snippets))
+        let window = ResidentWindow(
+            title: "スニペット", content: view, resizableFrom: NSSize(width: 720, height: 460))
+        window.shouldClose = { view.finishEditing() }
+
+        snippetManagerView = view
+        snippetsWindow = window
     }
 
     /// アプリを起動する。起動済みなら前面に出す。開けないときは、理由を表示する。
@@ -124,10 +176,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private static var historyPath: String {
+    private static var historyPath: String { storagePath(named: "history.db") }
+
+    private static var snippetsPath: String { storagePath(named: "snippets.db") }
+
+    private static func storagePath(named name: String) -> String {
         URL.applicationSupportDirectory
             .appending(path: "sode", directoryHint: .isDirectory)
-            .appending(path: "history.db", directoryHint: .notDirectory)
+            .appending(path: name, directoryHint: .notDirectory)
             .path(percentEncoded: false)
     }
 
@@ -144,6 +200,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         launcherMenuItem = showLauncher
 
         menu.addItem(.separator())
+        let showSnippets = menu.addItem(
+            withTitle: "スニペット…", action: #selector(showSnippets), keyEquivalent: "")
+        showSnippets.target = self
+
         let showSettings = menu.addItem(
             withTitle: "設定…", action: #selector(showSettings), keyEquivalent: ",")
         showSettings.target = self
@@ -176,6 +236,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // 先頭の項目は、アプリのメニューとして扱われる。
         mainMenu.addItem(NSMenuItem())
 
+        // 入力欄での取り消しやコピーと貼り付けは、メニューの項目のキーとして届く。
+        let editMenu = NSMenu(title: "編集")
+        editMenu.addItem(withTitle: "取り消す", action: Selector(("undo:")), keyEquivalent: "z")
+        editMenu.addItem(withTitle: "やり直す", action: Selector(("redo:")), keyEquivalent: "Z")
+        editMenu.addItem(.separator())
+        editMenu.addItem(
+            withTitle: "カット", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(
+            withTitle: "コピー", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(
+            withTitle: "ペースト", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(
+            withTitle: "すべてを選択", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+
+        let editItem = NSMenuItem()
+        editItem.submenu = editMenu
+        mainMenu.addItem(editItem)
+
         let windowMenu = NSMenu(title: "ウインドウ")
         windowMenu.addItem(
             withTitle: "閉じる", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
@@ -204,23 +282,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func showCannotOpenHistory(at path: String, error: any Error) {
-        let reason =
-            switch error {
-            case HistoryError.StorageCorrupted(let message):
-                "ファイルの内容が壊れているか、この版の sode では扱えない形式です。\n\(message)"
-            case HistoryError.StorageUnavailable(let message):
-                "ファイルを開けないか、読めません。\n\(message)"
-            default:
-                String(describing: error)
-            }
-
         let alert = NSAlert()
         alert.alertStyle = .critical
         alert.messageText = "履歴を開けないため、sode を終了します"
-        alert.informativeText = "\(path)\n\n\(reason)"
+        alert.informativeText = "\(path)\n\n\(Self.reason(error))"
         alert.addButton(withTitle: "終了")
 
         NSApp.activate(ignoringOtherApps: true)
         alert.runModal()
+    }
+
+    private func showCannotOpenSnippets() {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "スニペットを開けませんでした"
+        alert.informativeText =
+            "\(snippetsFailure ?? "")\n\nファイルを直してから、sode を起動し直してください。履歴は、このまま使えます。"
+        alert.addButton(withTitle: "OK")
+
+        NSApp.activate(ignoringOtherApps: true)
+        alert.runModal()
+    }
+
+    /// 保存先を開けなかった理由の、見せるための説明。
+    private static func reason(_ error: any Error) -> String {
+        switch error {
+        case HistoryError.StorageCorrupted(let message),
+            SnippetError.StorageCorrupted(let message):
+            "ファイルの内容が壊れているか、この版の sode では扱えない形式です。\n\(message)"
+        case HistoryError.StorageUnavailable(let message),
+            SnippetError.StorageUnavailable(let message):
+            "ファイルを開けないか、読めません。\n\(message)"
+        default:
+            String(describing: error)
+        }
     }
 }
