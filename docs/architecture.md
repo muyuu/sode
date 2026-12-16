@@ -8,6 +8,7 @@ sode は、OS に依存しないコアと、OS ごとのアプリで構成する
 |---|---|---|
 | `core/` | Rust | コア |
 | `apps/macos/` | Swift | macOS アプリ |
+| `apps/macos/Sode/` | Swift | macOS アプリのパッケージ |
 | `apps/macos/SodeCore/` | Swift | コアの Swift バインディングのパッケージ |
 | `apps/windows/` | C# | Windows アプリ |
 | `tools/uniffi-bindgen-swift/` | Rust | Swift バインディングの生成器 |
@@ -42,6 +43,30 @@ sode は、OS に依存しないコアと、OS ごとのアプリで構成する
 - macOS アプリは、Swift パッケージ `apps/macos/SodeCore` のモジュール `SodeCore` を通してコアを呼ぶ。
 - コアを変更したら、生成し直す。
 
+## macOS アプリ
+
+- Swift パッケージ `apps/macos/Sode` に書く。Xcode のプロジェクトは持たない。
+  - `Sode`: 実行ファイル。常駐、メニューバーの項目、画面を持つ。
+  - `SodeKit`: OS 連携のうち、判断を含むもの。OS の API を差し替えられる形で受け取り、テストで確認する。
+- `apps/macos/build-app.sh` が、ビルドして `apps/macos/build/Sode.app` にまとめる。先に `generate-bindings.sh` でバインディングを生成しておく。
+- バンドルの設定は `apps/macos/Sode/Info.plist` に書く。版は、まとめるときにコアの版になる。
+- 対応する最低の macOS は、`apps/macos/Sode/Package.swift`・`apps/macos/SodeCore/Package.swift`・`apps/macos/Sode/Info.plist`・`apps/macos/generate-bindings.sh` に書く。変えるときは、すべてを合わせる。
+
+### 常駐
+
+- メニューバーに常駐し、Dock には出ない。メニューから終了する。
+- 履歴は `~/Library/Application Support/sode/history.db` に保存する。
+- 履歴を開けないときは、理由を表示して終了する。保存先には手を加えない。
+
+### クリップボードの監視
+
+- 0.5 秒ごとにクリップボードを見て、内容が変わっていたらテキストを履歴に入れる。
+- 起動する前からあった内容は入れない。
+- 次のコピーは入れない。
+  - テキストを含まないもの
+  - ファイルのコピー（Finder は、ファイル名のテキストを添える）
+  - コピー元が「履歴に残さない」印を付けたもの。印は、[nspasteboard.org](http://nspasteboard.org) が定めるもの（秘密の内容、すぐ元に戻される内容、ユーザーの操作によらない内容）と、それ以前から各アプリが同じ意味で付けているもの。
+
 ## 保存
 
 - コアは、SQLite のファイルに保存する。ファイルのパスはアプリが決めて、コアに渡す。
@@ -56,10 +81,11 @@ sode は、OS に依存しないコアと、OS ごとのアプリで構成する
 ## 確認
 
 - CI は、変更したものに応じて次を実行する。
-  - コアを変更する PR: コアのテスト（Linux）、Swift バインディングの生成とそのテスト（macOS）、両方のアプリのビルド
-  - Swift バインディングのパッケージか生成器を変更する PR: Swift バインディングの生成とそのテスト（macOS）
-  - 片方のアプリだけを変更する PR: そのアプリのビルドとテスト
+  - コアを変更する PR: コアのテスト（Linux）、Swift バインディングの生成とそのテスト（macOS）、両方のアプリのビルドとテスト
+  - 生成器を変更する PR: 上と同じ
+  - 片方のアプリだけを変更する PR: そのアプリのビルドとテスト（macOS アプリは、Swift バインディングの生成とそのテストも）
   - ドキュメントだけを変更する PR: なし
   - main: 上に加えて、macOS と Windows でのコアのテスト
 - 挙動はコアのテストで確認する。
+- OS 連携のうち判断を含むものは、アプリのテストで確認する。
 - OS 連携は、出荷前にその OS の実機で確認する。

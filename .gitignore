@@ -3,4 +3,7 @@
 # apps/macos/generate-bindings.sh が生成する。
 /apps/macos/SodeCore/Generated/
 
+# apps/macos/build-app.sh が生成する。
+/apps/macos/build/
+
 .build/

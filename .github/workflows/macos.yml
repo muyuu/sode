@@ -1,4 +1,4 @@
-name: Swift binding
+name: macOS
 
 on:
   push:
@@ -6,7 +6,7 @@ on:
     paths-ignore: ["**.md", "docs/**"]
 
   # コアのインターフェイスを変えて Swift 側が壊れたことは、macOS でしか分からない。
-  # macOS のランナーは割高なので、PR では生成物が変わりうる変更のときだけ実行する。
+  # macOS のランナーは割高なので、PR では macOS アプリに関わる変更のときだけ実行する。
   pull_request:
     paths:
       - "core/**"
@@ -14,10 +14,10 @@ on:
       - "tools/**"
       - "Cargo.toml"
       - "Cargo.lock"
-      - ".github/workflows/swift-binding.yml"
+      - ".github/workflows/macos.yml"
 
 jobs:
-  swift-binding:
+  macos:
     runs-on: macos-latest
 
     steps:
@@ -26,3 +26,7 @@ jobs:
       - run: apps/macos/generate-bindings.sh
 
       - run: swift test --package-path apps/macos/SodeCore
+
+      - run: swift test --package-path apps/macos/Sode
+
+      - run: apps/macos/build-app.sh
