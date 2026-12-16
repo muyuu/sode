@@ -5,4 +5,4 @@ mod history;
 
 uniffi::setup_scaffolding!();
 
-pub use history::{Entry, EntryId, History, HistoryError};
+pub use history::{Content, Entry, EntryId, History, HistoryError};
