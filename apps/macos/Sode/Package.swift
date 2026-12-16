@@ -11,7 +11,7 @@ let package = Package(
     ],
     targets: [
         .executableTarget(name: "Sode", dependencies: ["SodeKit", "SodeCore"]),
-        .target(name: "SodeKit"),
-        .testTarget(name: "SodeKitTests", dependencies: ["SodeKit"]),
+        .target(name: "SodeKit", dependencies: ["SodeCore"]),
+        .testTarget(name: "SodeKitTests", dependencies: ["SodeKit", "SodeCore"]),
     ]
 )

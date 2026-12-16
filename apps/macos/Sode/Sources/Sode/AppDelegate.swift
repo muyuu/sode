@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import SodeCore
 import SodeKit
 import os
@@ -9,6 +10,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private var statusItem: NSStatusItem?
     private var monitor: ClipboardMonitor?
+    private var historyPanel: HistoryPanelController?
+    private var hotKey: GlobalHotKey?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let path = Self.historyPath
@@ -34,7 +37,53 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         monitor.start()
         self.monitor = monitor
 
+        let picker = HistoryPicker(history: history, pasteboard: NSPasteboard.general)
+        let historyPanel = HistoryPanelController(picker: picker) { [weak self] in
+            self?.pasteToFrontmostApp()
+        }
+        self.historyPanel = historyPanel
+
+        do {
+            hotKey = try GlobalHotKey(keyCode: kVK_ANSI_V, modifiers: cmdKey | shiftKey) {
+                historyPanel.toggle()
+            }
+        } catch {
+            // 一覧はメニューからも開けるので、常駐は続ける。
+            logger.error("ホットキーを登録できない: \(String(describing: error), privacy: .public)")
+        }
+
         statusItem = makeStatusItem()
+    }
+
+    /// 起動中にもう一度開かれたら、一覧を出す。
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        historyPanel?.show()
+
+        return false
+    }
+
+    @objc private func showHistory() {
+        historyPanel?.show()
+    }
+
+    /// クリップボードの内容を、前面のアプリに貼り付ける。許可が無いときは、設定へ案内する。
+    private func pasteToFrontmostApp() {
+        guard PasteKeystroke.isAllowed else {
+            // パネルが閉じるのを待たずにモーダルを出すと、閉じる途中のパネルが残って見える。
+            DispatchQueue.main.async { PasteKeystroke.showNeedsPermission() }
+            return
+        }
+
+        // 一覧は、前面のアプリを前面にしたまま出る。このアプリが前面になっているのは、
+        // もう一度開かれたときや、案内を出した後。隠れると、直前のアプリが前面に戻る。
+        if NSApp.isActive {
+            NSApp.hide(nil)
+        }
+
+        // キー入力の先が前面のアプリのウインドウに戻る前に送ると、貼り付けが届かない。
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+            PasteKeystroke.send()
+        }
     }
 
     private static var historyPath: String {
@@ -50,6 +99,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             systemSymbolName: "doc.on.clipboard", accessibilityDescription: "sode")
 
         let menu = NSMenu()
+
+        // ここのキーは、メニューが開いている間だけ効く。ホットキーと同じ表示にして、覚えられるようにする。
+        let showHistory = menu.addItem(
+            withTitle: "履歴を開く", action: #selector(showHistory), keyEquivalent: "v")
+        showHistory.keyEquivalentModifierMask = [.command, .shift]
+        showHistory.target = self
+
+        menu.addItem(.separator())
         menu.addItem(
             withTitle: "sode を終了", action: #selector(NSApplication.terminate(_:)),
             keyEquivalent: "q")

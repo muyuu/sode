@@ -1,6 +1,6 @@
 import AppKit
 
-/// 監視する先のクリップボード。
+/// クリップボード。
 @MainActor
 public protocol Pasteboard {
     /// 内容が書き換わるたびに変わる値。
@@ -11,6 +11,9 @@ public protocol Pasteboard {
 
     /// 今の内容のプレーンテキスト。テキストを含まないときは `nil`。
     var plainText: String? { get }
+
+    /// 内容を、プレーンテキストの `text` だけに置き換える。
+    func setPlainText(_ text: String)
 }
 
 extension NSPasteboard: Pasteboard {
@@ -20,5 +23,10 @@ extension NSPasteboard: Pasteboard {
 
     public var plainText: String? {
         string(forType: .string)
+    }
+
+    public func setPlainText(_ text: String) {
+        clearContents()
+        setString(text, forType: .string)
     }
 }

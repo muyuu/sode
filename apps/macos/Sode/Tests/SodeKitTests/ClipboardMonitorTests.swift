@@ -2,20 +2,6 @@ import Testing
 
 @testable import SodeKit
 
-@MainActor
-private final class FakePasteboard: Pasteboard {
-    private(set) var changeCount = 0
-    private(set) var typeIdentifiers: [String] = []
-    private(set) var plainText: String?
-
-    /// 他のアプリがコピーしたことにする。
-    func copy(text: String?, types: [String] = ["public.utf8-plain-text"]) {
-        changeCount += 1
-        typeIdentifiers = types
-        plainText = text
-    }
-}
-
 /// 監視が知らせたテキストを、知らせた順に持つ。
 @MainActor
 private final class Copied {
