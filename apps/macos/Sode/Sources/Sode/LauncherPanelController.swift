@@ -43,6 +43,11 @@ final class LauncherPanelController: NSObject {
         searchField.stringValue = ""
         render()
 
+        // 設定のウインドウを閉じた後や、貼り付けた後は、アプリが隠れていることがある。
+        if NSApp.isHidden {
+            NSApp.unhideWithoutActivation()
+        }
+
         placeOnScreenWithPointer()
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(searchField)

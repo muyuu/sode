@@ -1,5 +1,4 @@
 import AppKit
-import Carbon.HIToolbox
 import SodeCore
 import SodeKit
 import os
@@ -11,7 +10,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
     private var monitor: ClipboardMonitor?
     private var launcherPanel: LauncherPanelController?
-    private var hotKey: GlobalHotKey?
+    private var hotKeySetting: HotKeySetting?
+    private var settingsWindow: ResidentWindow?
+    private var launcherMenuItem: NSMenuItem?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let path = Self.historyPath
@@ -51,16 +52,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         self.launcherPanel = launcherPanel
 
+        let hotKeySetting = HotKeySetting(
+            store: HotKeyStore(storage: UserDefaults.standard),
+            systemShortcuts: { SystemShortcuts.enabled() },
+            register: { hotKey in try GlobalHotKey(hotKey) { launcherPanel.toggle() } })
+        hotKeySetting.onChange = { [weak self] in self?.showHotKeyInMenu() }
+        self.hotKeySetting = hotKeySetting
+
         do {
-            hotKey = try GlobalHotKey(keyCode: kVK_Space, modifiers: optionKey) {
-                launcherPanel.toggle()
-            }
+            try hotKeySetting.activate()
         } catch {
-            // ランチャーはメニューからも出せるので、常駐は続ける。
+            // ランチャーはメニューからも出せるので、常駐は続ける。設定のウインドウが、効いていないことを伝える。
             logger.error("ホットキーを登録できない: \(String(describing: error), privacy: .public)")
         }
 
+        settingsWindow = ResidentWindow(
+            title: "sode の設定",
+            content: SettingsView(hotKeySetting: hotKeySetting, layout: CurrentKeyboardLayout()))
+
+        NSApp.mainMenu = makeMainMenu()
         statusItem = makeStatusItem()
+        showHotKeyInMenu()
     }
 
     /// 起動中にもう一度開かれたら、ランチャーを出す。
@@ -72,6 +84,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func showLauncher() {
         launcherPanel?.show()
+    }
+
+    @objc private func showSettings() {
+        settingsWindow?.show()
     }
 
     /// アプリを起動する。起動済みなら前面に出す。開けないときは、理由を表示する。
@@ -122,11 +138,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let menu = NSMenu()
 
-        // ここのキーは、メニューが開いている間だけ効く。ホットキーと同じ表示にして、覚えられるようにする。
         let showLauncher = menu.addItem(
-            withTitle: "ランチャーを開く", action: #selector(showLauncher), keyEquivalent: " ")
-        showLauncher.keyEquivalentModifierMask = [.option]
+            withTitle: "ランチャーを開く", action: #selector(showLauncher), keyEquivalent: "")
         showLauncher.target = self
+        launcherMenuItem = showLauncher
+
+        menu.addItem(.separator())
+        let showSettings = menu.addItem(
+            withTitle: "設定…", action: #selector(showSettings), keyEquivalent: ",")
+        showSettings.target = self
 
         menu.addItem(.separator())
         menu.addItem(
@@ -135,6 +155,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         item.menu = menu
 
         return item
+    }
+
+    /// 「ランチャーを開く」のキーの表示を、今のホットキーに合わせる。
+    private func showHotKeyInMenu() {
+        guard let hotKeySetting, let launcherMenuItem else { return }
+
+        // ここのキーは、メニューが開いている間だけ効く。ホットキーと同じ表示にして、覚えられるようにする。
+        // メニューで表せないキーのときは、表示しない。
+        let hotKey = hotKeySetting.hotKey
+        launcherMenuItem.keyEquivalent =
+            hotKey.menuKeyEquivalent(layout: CurrentKeyboardLayout()) ?? ""
+        launcherMenuItem.keyEquivalentModifierMask = hotKey.modifiers.eventFlags
+    }
+
+    /// Dock に出ないアプリのメニューは画面に出ないが、ウインドウが前面にある間は、キーが効く。
+    private func makeMainMenu() -> NSMenu {
+        let mainMenu = NSMenu()
+
+        // 先頭の項目は、アプリのメニューとして扱われる。
+        mainMenu.addItem(NSMenuItem())
+
+        let windowMenu = NSMenu(title: "ウインドウ")
+        windowMenu.addItem(
+            withTitle: "閉じる", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        windowMenu.addItem(
+            withTitle: "しまう", action: #selector(NSWindow.performMiniaturize(_:)),
+            keyEquivalent: "m")
+
+        let windowItem = NSMenuItem()
+        windowItem.submenu = windowMenu
+        mainMenu.addItem(windowItem)
+
+        return mainMenu
     }
 
     private func showCannotOpen(_ application: Application, reason: String) {
