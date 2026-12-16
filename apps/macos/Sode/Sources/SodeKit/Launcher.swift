@@ -14,6 +14,9 @@ public final class Launcher {
 
         /// クリップボード履歴の一覧。
         case history
+
+        /// スニペットの一覧。
+        case snippets
     }
 
     /// 最初の状態で打って確定すると、`mode` に入る語。
@@ -27,6 +30,10 @@ public final class Launcher {
         case keyword(Keyword)
         case application(Application)
         case entry(Entry)
+        case snippet(Snippet)
+
+        /// スニペットの管理を開く。スニペットが 1 つも無いときに、スニペットの代わりに並ぶ。
+        case snippetManager
 
         /// 入力を式として計算した結果。
         case calculation(Calculation)
@@ -51,6 +58,9 @@ public final class Launcher {
 
         /// 入力に一致するものが無い。
         case noMatch
+
+        /// 今の `mode` で選ぶものの保存先を、開けなかった。
+        case unavailable
     }
 
     /// `confirm()` の結果、呼び出し側が続けて行うこと。
@@ -72,10 +82,16 @@ public final class Launcher {
 
         /// クリップボードの内容を、使っていたアプリに貼り付ける。
         case pasteClipboard
+
+        /// スニペットの管理を開く。
+        case openSnippetManager
     }
 
     /// 最初の状態で使えるキーワード。
-    public static let keywords = [Keyword(word: "cb", mode: .history)]
+    public static let keywords = [
+        Keyword(word: "cb", mode: .history),
+        Keyword(word: "sp", mode: .snippets),
+    ]
 
     public private(set) var mode = Mode.root
 
@@ -91,14 +107,20 @@ public final class Launcher {
 
     private let applications: any ApplicationCatalog
     private let historyPicker: HistoryPicker
+    private let snippets: Snippets?
     private let pasteboard: any Pasteboard
 
-    /// アプリは `applications` から、履歴の項目は `history` から並べる。
-    /// 確定した履歴の項目と式の結果は `pasteboard` に書く。
-    public init(applications: any ApplicationCatalog, history: History, pasteboard: any Pasteboard)
-    {
+    /// アプリは `applications` から、履歴の項目は `history` から、スニペットは `snippets` から並べる。
+    /// 確定した履歴の項目・スニペットの本文・式の結果は `pasteboard` に書く。
+    ///
+    /// `snippets` は、開けなかったときに `nil` を渡す。スニペットの一覧は、使えないことを示す。
+    public init(
+        applications: any ApplicationCatalog, history: History, snippets: Snippets?,
+        pasteboard: any Pasteboard
+    ) {
         self.applications = applications
         self.historyPicker = HistoryPicker(history: history, pasteboard: pasteboard)
+        self.snippets = snippets
         self.pasteboard = pasteboard
 
         enter(.root)
@@ -118,6 +140,8 @@ public final class Launcher {
     /// 入力がキーワードそのもののときは、そのキーワードをアプリより上に並べる。
     /// 入力が式のときは、その結果か、結果を出せない理由を、先頭に並べる。
     /// 履歴の一覧では、履歴の検索で絞る。
+    /// スニペットの一覧では、そのときのスニペットを、名前と本文の検索で絞る。
+    /// スニペットが 1 つも無いときは、入力によらず、管理を開く行だけを並べる。
     public func setQuery(_ query: String) {
         self.query = query
 
@@ -135,6 +159,21 @@ public final class Launcher {
                 case .noMatch: .noMatch
                 case nil: nil
                 }
+
+        case .snippets:
+            guard let snippets else {
+                rows = []
+                emptyReason = .unavailable
+                break
+            }
+
+            let matched = snippets.search(query: query)
+            if matched.isEmpty, snippets.all().isEmpty {
+                rows = [.snippetManager]
+            } else {
+                rows = matched.map(Row.snippet)
+            }
+            emptyReason = rows.isEmpty ? .noMatch : nil
         }
 
         selectedIndex = rows.isEmpty ? nil : 0
@@ -164,6 +203,7 @@ public final class Launcher {
     /// 選ばれている行を確定する。行が無いときは、何もせずに `.nothing` を返す。
     ///
     /// 履歴の項目は、返す前にクリップボードに入り、履歴の先頭に移っている。
+    /// スニペットは、返す前に、本文がクリップボードに入っている。履歴には入らない。
     /// 式の結果は、返す前に、桁区切りの無い数でクリップボードに入っている。
     /// 結果を出せない式の行は確定できず、`.nothing` を返す。
     public func confirm() -> Outcome {
@@ -180,6 +220,13 @@ public final class Launcher {
         case .entry:
             historyPicker.select(at: selectedIndex)
             return historyPicker.confirm() == nil ? .nothing : .finished(.pasteClipboard)
+
+        case .snippet(let snippet):
+            pasteboard.setPlainText(snippet.body, excludedFromHistory: true)
+            return .finished(.pasteClipboard)
+
+        case .snippetManager:
+            return .finished(.openSnippetManager)
 
         case .calculation(let calculation):
             pasteboard.setPlainText(calculation.value)

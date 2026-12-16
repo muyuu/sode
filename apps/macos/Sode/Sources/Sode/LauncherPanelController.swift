@@ -196,6 +196,7 @@ final class LauncherPanelController: NSObject {
             switch mode {
             case .root: "アプリの名前、キーワード、または式"
             case .history: "履歴を検索（空のときに ⌫ で戻る）"
+            case .snippets: "スニペットを検索（空のときに ⌫ で戻る）"
             }
 
         tableView.reloadData()
@@ -210,7 +211,10 @@ final class LauncherPanelController: NSObject {
             case (_, nil): ""
             case (.root, _): "一致するアプリはありません"
             case (.history, .noItems): "履歴はまだありません\nテキストをコピーすると、ここに並びます"
-            case (.history, .noMatch): "一致する項目はありません"
+            case (.history, _): "一致する項目はありません"
+            case (.snippets, .unavailable):
+                "スニペットを開けませんでした\nメニューバーの「スニペット…」を選ぶと、理由が出ます"
+            case (.snippets, _): "一致するスニペットはありません"
             }
         emptyLabel.isHidden = launcher.emptyReason == nil
     }
@@ -220,6 +224,7 @@ final class LauncherPanelController: NSObject {
         switch mode {
         case .root: ""
         case .history: "クリップボード履歴"
+        case .snippets: "スニペット"
         }
     }
 
@@ -305,6 +310,16 @@ extension LauncherPanelController: NSTableViewDataSource, NSTableViewDelegate {
         case .entry(let entry):
             let cell: EntryCellView = reusableCell(in: tableView)
             cell.show(EntrySummary(of: entry.text))
+            return cell
+
+        case .snippet(let snippet):
+            let cell: SnippetCellView = reusableCell(in: tableView)
+            cell.show(name: snippet.name, body: EntrySummary(of: snippet.body))
+            return cell
+
+        case .snippetManager:
+            let cell: SnippetCellView = reusableCell(in: tableView)
+            cell.show(message: "スニペットはまだありません", detail: "スニペットの管理を開いて、追加する")
             return cell
 
         case .calculation(let calculation):
@@ -590,6 +605,72 @@ private final class CalculationCellView: RowCellView {
             } else {
                 .labelColor
             }
+    }
+}
+
+/// スニペットの名前と、本文の先頭。複数行の本文には行数を添える。
+private final class SnippetCellView: RowCellView {
+    private let nameLabel = NSTextField(labelWithString: "")
+    private let bodyLabel = NSTextField(labelWithString: "")
+    private let lineCountLabel = NSTextField(labelWithString: "")
+
+    required init() {
+        super.init()
+
+        nameLabel.font = .systemFont(ofSize: 13, weight: .medium)
+        nameLabel.lineBreakMode = .byTruncatingTail
+        nameLabel.setContentHuggingPriority(.required, for: .horizontal)
+
+        bodyLabel.font = .systemFont(ofSize: 13)
+        bodyLabel.lineBreakMode = .byTruncatingTail
+        bodyLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        lineCountLabel.font = .systemFont(ofSize: 11)
+        lineCountLabel.setContentHuggingPriority(.required, for: .horizontal)
+        lineCountLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        for view in [nameLabel, bodyLabel, lineCountLabel] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(view)
+        }
+        NSLayoutConstraint.activate([
+            nameLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
+            nameLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
+            // 長い名前が、本文の先頭を押し出さないようにする。
+            nameLabel.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, multiplier: 0.45),
+
+            bodyLabel.leadingAnchor.constraint(equalTo: nameLabel.trailingAnchor, constant: 10),
+            bodyLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
+
+            lineCountLabel.leadingAnchor.constraint(equalTo: bodyLabel.trailingAnchor, constant: 8),
+            lineCountLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
+            lineCountLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
+        ])
+    }
+
+    func show(name: String, body: EntrySummary) {
+        nameLabel.stringValue = name
+        bodyLabel.stringValue = body.line.isEmpty ? "（空白だけ）" : body.line
+        lineCountLabel.stringValue = body.lineCount > 1 ? "\(body.lineCount) 行" : ""
+
+        updateColors()
+    }
+
+    /// スニペットの代わりに並べる行を、同じ並びで見せる。
+    func show(message: String, detail: String) {
+        nameLabel.stringValue = message
+        bodyLabel.stringValue = detail
+        lineCountLabel.stringValue = ""
+
+        updateColors()
+    }
+
+    override func updateColors() {
+        nameLabel.textColor = isSelected ? .alternateSelectedControlTextColor : .labelColor
+
+        let quiet: NSColor = isSelected ? .alternateSelectedControlTextColor : .secondaryLabelColor
+        bodyLabel.textColor = quiet
+        lineCountLabel.textColor = quiet
     }
 }
 

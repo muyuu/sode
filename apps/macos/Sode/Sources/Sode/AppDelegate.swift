@@ -49,11 +49,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         applications.reload()
 
         let launcher = Launcher(
-            applications: applications, history: history, pasteboard: NSPasteboard.general)
+            applications: applications, history: history, snippets: openSnippets(),
+            pasteboard: NSPasteboard.general)
         let launcherPanel = LauncherPanelController(launcher: launcher) { [weak self] action in
             switch action {
             case .openApplication(let application): self?.open(application)
             case .pasteClipboard: self?.pasteToFrontmostApp()
+            case .openSnippetManager: self?.showSnippets()
             }
         }
         self.launcherPanel = launcherPanel
@@ -75,8 +77,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settingsWindow = ResidentWindow(
             title: "sode の設定",
             content: SettingsView(hotKeySetting: hotKeySetting, layout: CurrentKeyboardLayout()))
-
-        openSnippets()
 
         NSApp.mainMenu = makeMainMenu()
         statusItem = makeStatusItem()
@@ -117,11 +117,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return .terminateCancel
     }
 
-    /// スニペットを開いて、管理のウインドウを作る。
+    /// スニペットを開いて、管理のウインドウを作る。開けなかったら `nil` を返す。
     ///
     /// 開けないときも、常駐は続ける。履歴の記録と貼り付けは、スニペットが無くても働く。
     /// 理由は、スニペットを使おうとしたときに伝える。
-    private func openSnippets() {
+    private func openSnippets() -> Snippets? {
         let path = Self.snippetsPath
 
         let snippets: Snippets
@@ -130,7 +130,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } catch {
             logger.error("スニペットを開けない: \(String(describing: error), privacy: .public)")
             snippetsFailure = "\(path)\n\n\(Self.reason(error))"
-            return
+            return nil
         }
 
         let view = SnippetManagerView(manager: SnippetManager(snippets: snippets))
@@ -140,6 +140,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         snippetManagerView = view
         snippetsWindow = window
+
+        return snippets
     }
 
     /// アプリを起動する。起動済みなら前面に出す。開けないときは、理由を表示する。

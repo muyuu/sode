@@ -28,11 +28,16 @@ private final class Fixture {
 
     let catalog = FakeCatalog()
     let history: History
+    let snippets: Snippets
     let pasteboard = FakePasteboard()
     let launcher: Launcher
 
     /// `texts` を先頭から順に追加した履歴で作る。後ろのものほど新しい。
-    init(apps: [Application] = [], history texts: [String] = []) throws {
+    /// `snippets` は、名前と本文の組。`hasSnippets` が `false` なら、スニペットを開けなかったことにする。
+    init(
+        apps: [Application] = [], history texts: [String] = [],
+        snippets namesAndBodies: KeyValuePairs<String, String> = [:], hasSnippets: Bool = true
+    ) throws {
         directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("sode-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -42,8 +47,15 @@ private final class Fixture {
             try history.add(text: text, copiedAt: Date(timeIntervalSince1970: TimeInterval(i)))
         }
 
+        snippets = try Snippets.open(path: directory.appendingPathComponent("snippets.db").path)
+        for (name, body) in namesAndBodies {
+            _ = try snippets.add(name: name, body: body)
+        }
+
         catalog.applications = apps
-        launcher = Launcher(applications: catalog, history: history, pasteboard: pasteboard)
+        launcher = Launcher(
+            applications: catalog, history: history, snippets: hasSnippets ? snippets : nil,
+            pasteboard: pasteboard)
     }
 
     deinit {
@@ -62,8 +74,17 @@ private final class Fixture {
         _ = launcher.confirm()
     }
 
+    /// 最初の状態から、キーワードでスニペットの一覧に入る。
+    func enterSnippets() {
+        launcher.open()
+        launcher.setQuery("sp")
+        _ = launcher.confirm()
+    }
+
     private static func describe(_ row: Launcher.Row) -> String {
         switch row {
+        case .snippet(let snippet): "snippet:\(snippet.name)"
+        case .snippetManager: "snippetManager"
         case .keyword(let keyword): "keyword:\(keyword.word)"
         case .application(let application): "app:\(application.name)"
         case .entry(let entry): "entry:\(entry.text)"
@@ -83,14 +104,15 @@ private final class Fixture {
 
     #expect(fixture.launcher.mode == .root)
     #expect(fixture.launcher.query == "")
-    #expect(fixture.shown == ["keyword:cb"])
+    #expect(fixture.shown == ["keyword:cb", "keyword:sp"])
     #expect(fixture.selected == "keyword:cb")
     #expect(fixture.launcher.emptyReason == nil)
 }
 
 @MainActor
 @Test func 文字を打つと_アプリが名前で絞られ_先頭が選ばれる() throws {
-    let fixture = try Fixture(apps: [app("Calculator"), app("Calendar"), app("Notes")])
+    let fixture = try Fixture(
+        apps: [app("Calculator"), app("Calendar"), app("Notes")], snippets: ["Call": "calling"])
     fixture.launcher.open()
 
     fixture.launcher.setQuery("CAL")
@@ -130,7 +152,7 @@ private final class Fixture {
 
     fixture.launcher.setQuery("")
 
-    #expect(fixture.shown == ["keyword:cb"])
+    #expect(fixture.shown == ["keyword:cb", "keyword:sp"])
 }
 
 @MainActor
@@ -381,6 +403,137 @@ private final class Fixture {
     #expect(fixture.launcher.emptyReason == .noMatch)
 }
 
+// MARK: スニペットの一覧
+
+@MainActor
+@Test func sp_を確定すると_スニペットの一覧に切り替わり_名前の順に並ぶ() throws {
+    let fixture = try Fixture(
+        apps: [app("Spotify")], history: ["a"], snippets: ["挨拶": "こんにちは", "Address": "東京都"])
+    fixture.launcher.open()
+
+    fixture.launcher.setQuery("sp")
+    #expect(fixture.shown == ["keyword:sp", "app:Spotify"])
+    #expect(fixture.launcher.confirm() == .enteredMode)
+
+    #expect(fixture.launcher.mode == .snippets)
+    #expect(fixture.launcher.query == "")
+    #expect(fixture.shown == ["snippet:Address", "snippet:挨拶"])
+    #expect(fixture.selected == "snippet:Address")
+    #expect(fixture.launcher.emptyReason == nil)
+}
+
+@MainActor
+@Test func スニペットの一覧では_入力でスニペットが名前と本文から絞られる() throws {
+    let fixture = try Fixture(
+        apps: [app("Mail")], history: ["mail"],
+        snippets: ["mail": "a@example.com", "署名": "Mail: b@example.com", "住所": "東京都"])
+    fixture.enterSnippets()
+
+    fixture.launcher.setQuery("MAIL")
+
+    #expect(fixture.shown == ["snippet:mail", "snippet:署名"])
+    #expect(fixture.selected == "snippet:mail")
+}
+
+@MainActor
+@Test func スニペットを確定すると_本文が履歴に残さない印つきでクリップボードに入り_貼り付けることになる() throws {
+    let fixture = try Fixture(history: ["a"], snippets: ["挨拶": "こんにちは\n\tよろしく\n", "住所": "東京都"])
+    fixture.enterSnippets()
+    fixture.launcher.selectNext()
+
+    #expect(fixture.launcher.confirm() == .finished(.pasteClipboard))
+
+    #expect(fixture.pasteboard.plainText == "こんにちは\n\tよろしく\n")
+    #expect(fixture.pasteboard.isExcludedFromHistory)
+    #expect(fixture.history.entries().map(\.text) == ["a"])
+}
+
+@MainActor
+@Test func 履歴の項目と式の結果は_履歴に残さない印を付けずにクリップボードに入る() throws {
+    let fixture = try Fixture(history: ["a"])
+
+    fixture.enterHistory()
+    _ = fixture.launcher.confirm()
+    #expect(!fixture.pasteboard.isExcludedFromHistory)
+
+    fixture.launcher.open()
+    fixture.launcher.setQuery("1+1")
+    _ = fixture.launcher.confirm()
+    #expect(!fixture.pasteboard.isExcludedFromHistory)
+}
+
+@MainActor
+@Test func スニペットが無いときは_管理を開く行だけが並び_確定すると管理を開くことになる() throws {
+    let fixture = try Fixture()
+    fixture.enterSnippets()
+
+    #expect(fixture.launcher.mode == .snippets)
+    #expect(fixture.shown == ["snippetManager"])
+    #expect(fixture.launcher.emptyReason == nil)
+
+    fixture.launcher.setQuery("a")
+    #expect(fixture.shown == ["snippetManager"])
+
+    #expect(fixture.launcher.confirm() == .finished(.openSnippetManager))
+    #expect(fixture.pasteboard.changeCount == 0)
+}
+
+@MainActor
+@Test func スニペットの検索に一致するものが無いときは_一致が無いことが分かる() throws {
+    let fixture = try Fixture(snippets: ["挨拶": "こんにちは"])
+    fixture.enterSnippets()
+
+    fixture.launcher.setQuery("zzz")
+
+    #expect(fixture.shown.isEmpty)
+    #expect(fixture.launcher.emptyReason == .noMatch)
+    #expect(fixture.launcher.confirm() == .nothing)
+}
+
+@MainActor
+@Test func スニペットを開けなかったときは_一覧に入れるが_使えないことが分かる() throws {
+    let fixture = try Fixture(hasSnippets: false)
+    fixture.launcher.open()
+    #expect(fixture.shown == ["keyword:cb", "keyword:sp"])
+
+    fixture.enterSnippets()
+
+    #expect(fixture.launcher.mode == .snippets)
+    #expect(fixture.shown.isEmpty)
+    #expect(fixture.launcher.emptyReason == .unavailable)
+
+    fixture.launcher.setQuery("a")
+    #expect(fixture.launcher.emptyReason == .unavailable)
+    #expect(fixture.launcher.confirm() == .nothing)
+}
+
+@MainActor
+@Test func スニペットの一覧で_入力が空のときに戻ると_最初の状態になる() throws {
+    let fixture = try Fixture(snippets: ["挨拶": "こんにちは"])
+    fixture.enterSnippets()
+
+    fixture.launcher.setQuery("挨")
+    #expect(!fixture.launcher.leaveMode())
+
+    fixture.launcher.setQuery("")
+    #expect(fixture.launcher.leaveMode())
+    #expect(fixture.launcher.mode == .root)
+}
+
+@MainActor
+@Test func 入り直したスニペットの一覧には_その間に変えた内容が並ぶ() throws {
+    let fixture = try Fixture(snippets: ["挨拶": "こんにちは"])
+    fixture.enterSnippets()
+
+    let added = try fixture.snippets.add(name: "住所", body: "東京都")
+    fixture.enterSnippets()
+    #expect(fixture.shown == ["snippet:住所", "snippet:挨拶"])
+
+    try fixture.snippets.remove(id: added.id)
+    fixture.launcher.setQuery("")
+    #expect(fixture.shown == ["snippet:挨拶"])
+}
+
 // MARK: 戻る・出し直す
 
 @MainActor
@@ -392,7 +545,7 @@ private final class Fixture {
 
     #expect(fixture.launcher.mode == .root)
     #expect(fixture.launcher.query == "")
-    #expect(fixture.shown == ["keyword:cb"])
+    #expect(fixture.shown == ["keyword:cb", "keyword:sp"])
 }
 
 @MainActor
@@ -426,7 +579,7 @@ private final class Fixture {
 
     #expect(fixture.launcher.mode == .root)
     #expect(fixture.launcher.query == "")
-    #expect(fixture.shown == ["keyword:cb"])
+    #expect(fixture.shown == ["keyword:cb", "keyword:sp"])
     #expect(fixture.selected == "keyword:cb")
 }
 
