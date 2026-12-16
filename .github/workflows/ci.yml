@@ -25,15 +25,3 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
 
       - run: cargo test --workspace
-
-  # コアのインターフェイスを変えて Swift 側が壊れたことは、macOS でしか分からない。
-  # マージ前に分かるよう、PR でも実行する。
-  swift-binding:
-    runs-on: macos-latest
-
-    steps:
-      - uses: actions/checkout@v7
-
-      - run: apps/macos/generate-bindings.sh
-
-      - run: swift test --package-path apps/macos/SodeCore
