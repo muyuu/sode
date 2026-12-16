@@ -9,6 +9,9 @@
 # apps/windows/generate-bindings.ps1 が生成する。
 /apps/windows/Sode.Core/Generated/
 
+# apps/windows/build.ps1 が生成する。
+/apps/windows/build/
+
 .build/
 
 # .NET のビルドの出力。

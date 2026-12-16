@@ -1,0 +1,301 @@
+using System.Diagnostics;
+using Sode.Core;
+
+namespace Sode.Kit;
+
+/// <summary>
+/// 入力が何を絞り込むか。
+/// </summary>
+public enum LauncherMode
+{
+    /// <summary>最初の状態。入力はアプリを絞り込み、キーワードで他の状態に入る。</summary>
+    Root,
+
+    /// <summary>クリップボード履歴の一覧。</summary>
+    History,
+}
+
+/// <summary>
+/// 一覧に行が無い理由。
+/// </summary>
+public enum LauncherEmptyReason
+{
+    /// <summary>今のモードに、選べるものが 1 つも無い。</summary>
+    NoItems,
+
+    /// <summary>入力に一致するものが無い。</summary>
+    NoMatch,
+}
+
+/// <summary>
+/// 最初の状態で打って確定すると、<paramref name="Mode"/> に入る語。
+/// </summary>
+public sealed record LauncherKeyword(string Word, LauncherMode Mode);
+
+/// <summary>
+/// 一覧の 1 行。
+/// </summary>
+public abstract record LauncherRow
+{
+    private LauncherRow() { }
+
+    public sealed record Keyword(LauncherKeyword Value) : LauncherRow;
+
+    public sealed record App(InstalledApp Value) : LauncherRow;
+
+    public sealed record HistoryEntry(Entry Value) : LauncherRow;
+}
+
+/// <summary>
+/// ランチャーを閉じた後に行うこと。
+/// </summary>
+public abstract record LauncherAction
+{
+    private LauncherAction() { }
+
+    /// <summary>このアプリを開く。</summary>
+    public sealed record OpenApp(InstalledApp App) : LauncherAction;
+
+    /// <summary>クリップボードの内容を、使っていたアプリに貼り付ける。</summary>
+    public sealed record PasteClipboard : LauncherAction;
+}
+
+/// <summary>
+/// 確定の結果、呼び出し側が続けて行うこと。
+/// </summary>
+public abstract record LauncherOutcome
+{
+    private LauncherOutcome() { }
+
+    /// <summary>何も確定していない。ランチャーは出したままにする。</summary>
+    public sealed record Nothing : LauncherOutcome;
+
+    /// <summary>モードが変わり、入力が空になった。ランチャーは出したままにする。</summary>
+    public sealed record EnteredMode : LauncherOutcome;
+
+    /// <summary>ランチャーを閉じて、<paramref name="Action"/> を行う。</summary>
+    public sealed record Finished(LauncherAction Action) : LauncherOutcome;
+}
+
+/// <summary>
+/// ランチャーを出してから、何かを確定するか閉じるまでの状態。
+/// </summary>
+/// <remarks>
+/// 出すたびに <see cref="Open"/> を呼び、入力に応じて <see cref="SetQuery"/> と選択を動かし、
+/// <see cref="Confirm"/> で確定する。確定せずに閉じるときは、何も呼ばなくてよい。
+/// 1 つのスレッドから使う。
+/// </remarks>
+public sealed class Launcher
+{
+    /// <summary>
+    /// 最初の状態で使えるキーワード。
+    /// </summary>
+    public static IReadOnlyList<LauncherKeyword> Keywords { get; } =
+        [new("cb", LauncherMode.History)];
+
+    private readonly IAppCatalog _apps;
+    private readonly History _history;
+    private readonly IClipboard _clipboard;
+
+    /// <summary>
+    /// アプリは <paramref name="apps"/> から、履歴の項目は <paramref name="history"/> から並べる。
+    /// 確定した履歴の項目は <paramref name="clipboard"/> に書く。
+    /// </summary>
+    public Launcher(IAppCatalog apps, History history, IClipboard clipboard)
+    {
+        _apps = apps;
+        _history = history;
+        _clipboard = clipboard;
+
+        Enter(LauncherMode.Root);
+    }
+
+    public LauncherMode Mode { get; private set; }
+
+    public string Query { get; private set; } = "";
+
+    public IReadOnlyList<LauncherRow> Rows { get; private set; } = [];
+
+    /// <summary>
+    /// 選ばれている行の <see cref="Rows"/> での位置。<see cref="Rows"/> が空の間は <c>null</c>。
+    /// </summary>
+    public int? SelectedIndex { get; private set; }
+
+    /// <summary>
+    /// <see cref="Rows"/> が空の理由。空でない間は <c>null</c>。
+    /// </summary>
+    public LauncherEmptyReason? EmptyReason { get; private set; }
+
+    /// <summary>
+    /// 最初の状態にして、入力を空にする。アプリの探し直しも始める。
+    /// </summary>
+    public void Open()
+    {
+        // 入れたばかりのアプリは、打ち終える頃には並ぶ。出すのを探し終わるまで待たせない。
+        _apps.Reload();
+
+        Enter(LauncherMode.Root);
+    }
+
+    /// <summary>
+    /// 入力を <paramref name="query"/> にして、一覧を絞り直し、先頭を選ぶ。
+    /// </summary>
+    /// <remarks>
+    /// 最初の状態では、アプリを名前で絞る。入力が空の間はアプリを並べず、キーワードを並べる。
+    /// 入力がキーワードそのもののときは、そのキーワードをアプリより上に並べる。
+    /// 履歴の一覧では、履歴の検索で絞る。
+    /// </remarks>
+    public void SetQuery(string query)
+    {
+        Query = query;
+
+        switch (Mode)
+        {
+            case LauncherMode.Root:
+                Rows = RootRows(query);
+                EmptyReason = Rows.Count == 0 ? LauncherEmptyReason.NoMatch : null;
+                break;
+
+            case LauncherMode.History:
+                Rows = [.. _history.Search(query).Select(entry => new LauncherRow.HistoryEntry(entry))];
+                EmptyReason =
+                    Rows.Count > 0 ? null
+                    : _history.Entries().Length == 0 ? LauncherEmptyReason.NoItems
+                    : LauncherEmptyReason.NoMatch;
+                break;
+        }
+
+        SelectedIndex = Rows.Count == 0 ? null : 0;
+    }
+
+    /// <summary>
+    /// 選択を 1 つ下の行へ動かす。最後の行を選んでいるときは動かない。
+    /// </summary>
+    public void SelectNext()
+    {
+        if (SelectedIndex is { } index)
+        {
+            Select(index + 1);
+        }
+    }
+
+    /// <summary>
+    /// 選択を 1 つ上の行へ動かす。先頭の行を選んでいるときは動かない。
+    /// </summary>
+    public void SelectPrevious()
+    {
+        if (SelectedIndex is { } index)
+        {
+            Select(index - 1);
+        }
+    }
+
+    /// <summary>
+    /// <see cref="Rows"/> の <paramref name="index"/> の位置の行を選ぶ。範囲の外のときは何もしない。
+    /// </summary>
+    public void Select(int index)
+    {
+        if (index >= 0 && index < Rows.Count)
+        {
+            SelectedIndex = index;
+        }
+    }
+
+    /// <summary>
+    /// 選ばれている行を確定する。行が無いときは、何もせずに <see cref="LauncherOutcome.Nothing"/> を返す。
+    /// </summary>
+    /// <remarks>
+    /// 履歴の項目は、返す前にクリップボードに入り、履歴の先頭に移っている。
+    /// クリップボードに入れられなかったときは、何も変えずに <see cref="LauncherOutcome.Nothing"/> を返す。
+    /// 履歴の先頭に移せなかったときも、クリップボードには入れて、貼り付けることにする。
+    /// </remarks>
+    public LauncherOutcome Confirm()
+    {
+        if (SelectedIndex is not { } index)
+        {
+            return new LauncherOutcome.Nothing();
+        }
+
+        switch (Rows[index])
+        {
+            case LauncherRow.Keyword keyword:
+                Enter(keyword.Value.Mode);
+                return new LauncherOutcome.EnteredMode();
+
+            case LauncherRow.App app:
+                return new LauncherOutcome.Finished(new LauncherAction.OpenApp(app.Value));
+
+            case LauncherRow.HistoryEntry entry:
+                return Paste(entry.Value.Text);
+
+            default:
+                throw new InvalidOperationException($"知らない行: {Rows[index]}");
+        }
+    }
+
+    /// <summary>
+    /// 入力が空のときに、最初の状態へ戻る。戻ったら <c>true</c>。
+    /// </summary>
+    /// <remarks>
+    /// 入力が残っているときと、最初の状態にいるときは、何もせずに <c>false</c> を返す。
+    /// </remarks>
+    public bool LeaveMode()
+    {
+        if (Mode == LauncherMode.Root || Query.Length > 0)
+        {
+            return false;
+        }
+
+        Enter(LauncherMode.Root);
+        return true;
+    }
+
+    private void Enter(LauncherMode mode)
+    {
+        Mode = mode;
+
+        SetQuery("");
+    }
+
+    private IReadOnlyList<LauncherRow> RootRows(string query)
+    {
+        var word = query.Trim();
+        if (word.Length == 0)
+        {
+            return [.. Keywords.Select(keyword => new LauncherRow.Keyword(keyword))];
+        }
+
+        var keywords = Keywords.Where(
+            keyword => string.Equals(keyword.Word, word, StringComparison.OrdinalIgnoreCase));
+
+        var candidates = _apps.Apps;
+        var ranked = SodeCore.RankByName(query, [.. candidates.Select(app => new[] { app.Name })]);
+
+        return
+        [
+            .. keywords.Select(keyword => new LauncherRow.Keyword(keyword)),
+            .. ranked.Select(position => new LauncherRow.App(candidates[(int)position])),
+        ];
+    }
+
+    private LauncherOutcome Paste(string text)
+    {
+        if (!_clipboard.TrySetText(text))
+        {
+            return new LauncherOutcome.Nothing();
+        }
+
+        // クリップボードの監視が気付くのを待つと、すぐに開き直した一覧が古い並びのままになる。
+        // 監視が後から同じテキストを入れても、先頭にあるものを先頭に移すだけで、並びは変わらない。
+        try
+        {
+            _history.Add(text, DateTime.UtcNow);
+        }
+        catch (HistoryException error)
+        {
+            Trace.TraceError($"確定した項目を先頭に移せない: {error}");
+        }
+
+        return new LauncherOutcome.Finished(new LauncherAction.PasteClipboard());
+    }
+}
