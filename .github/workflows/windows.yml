@@ -28,6 +28,13 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
+      # 生成器のビルドに数分かかる。固定している版は generate-bindings.ps1 に書いてあり、
+      # 入っているものがその版なら、スクリプトはビルドし直さない。
+      - uses: actions/cache@v6
+        with:
+          path: target/tools
+          key: uniffi-bindgen-cs-${{ runner.os }}-${{ hashFiles('apps/windows/generate-bindings.ps1') }}
+
       # Windows に標準で入っている Windows PowerShell で動くことを確かめる。
       - run: powershell -ExecutionPolicy Bypass -File apps\windows\generate-bindings.ps1
 
