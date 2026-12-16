@@ -69,7 +69,7 @@ public readonly record struct EntrySummary(string Line, int LineCount)
                 case '\r' when i + 1 < body.Length && body[i + 1] == '\n':
                     break;
 
-                case '\n' or '\r' or '\u000B' or '\u000C' or '\u0085' or ' ' or ' ':
+                case '\n' or '\r' or '\u000B' or '\u000C' or '\u0085' or '\u2028' or '\u2029':
                     breaks++;
                     break;
             }
