@@ -27,6 +27,21 @@ public final class Launcher {
         case keyword(Keyword)
         case application(Application)
         case entry(Entry)
+
+        /// 入力を式として計算した結果。
+        case calculation(Calculation)
+
+        /// 入力は式だが、結果を出せない。確定できない。
+        case calculationFailure(CalculationFailure)
+    }
+
+    /// 式の結果を出せない理由。
+    public enum CalculationFailure: Equatable, Sendable {
+        /// 0 で割っている。
+        case divisionByZero
+
+        /// 数か、計算の途中の値が、扱える範囲を超えている。
+        case outOfRange
     }
 
     /// 一覧に行が無い理由。
@@ -46,8 +61,8 @@ public final class Launcher {
         /// `mode` が変わり、入力が空になった。ランチャーは出したままにする。
         case enteredMode
 
-        /// ランチャーを閉じて、`Action` を行う。
-        case finished(Action)
+        /// ランチャーを閉じる。`Action` があるときは、閉じた後にそれを行う。
+        case finished(Action?)
     }
 
     /// ランチャーを閉じた後に行うこと。
@@ -76,13 +91,15 @@ public final class Launcher {
 
     private let applications: any ApplicationCatalog
     private let historyPicker: HistoryPicker
+    private let pasteboard: any Pasteboard
 
     /// アプリは `applications` から、履歴の項目は `history` から並べる。
-    /// 確定した履歴の項目は `pasteboard` に書く。
+    /// 確定した履歴の項目と式の結果は `pasteboard` に書く。
     public init(applications: any ApplicationCatalog, history: History, pasteboard: any Pasteboard)
     {
         self.applications = applications
         self.historyPicker = HistoryPicker(history: history, pasteboard: pasteboard)
+        self.pasteboard = pasteboard
 
         enter(.root)
     }
@@ -99,6 +116,7 @@ public final class Launcher {
     ///
     /// 最初の状態では、アプリを名前で絞る。入力が空の間はアプリを並べず、キーワードを並べる。
     /// 入力がキーワードそのもののときは、そのキーワードをアプリより上に並べる。
+    /// 入力が式のときは、その結果か、結果を出せない理由を、先頭に並べる。
     /// 履歴の一覧では、履歴の検索で絞る。
     public func setQuery(_ query: String) {
         self.query = query
@@ -146,6 +164,8 @@ public final class Launcher {
     /// 選ばれている行を確定する。行が無いときは、何もせずに `.nothing` を返す。
     ///
     /// 履歴の項目は、返す前にクリップボードに入り、履歴の先頭に移っている。
+    /// 式の結果は、返す前に、桁区切りの無い数でクリップボードに入っている。
+    /// 結果を出せない式の行は確定できず、`.nothing` を返す。
     public func confirm() -> Outcome {
         guard let selectedIndex else { return .nothing }
 
@@ -160,6 +180,13 @@ public final class Launcher {
         case .entry:
             historyPicker.select(at: selectedIndex)
             return historyPicker.confirm() == nil ? .nothing : .finished(.pasteClipboard)
+
+        case .calculation(let calculation):
+            pasteboard.setPlainText(calculation.value)
+            return .finished(nil)
+
+        case .calculationFailure:
+            return .nothing
         }
     }
 
@@ -191,6 +218,19 @@ public final class Launcher {
         let ranked = rankByName(
             query: query, candidates: candidates.map { [$0.name] + $0.otherNames })
 
-        return keywords.map(Row.keyword) + ranked.map { .application(candidates[Int($0)]) }
+        return calculationRows(for: query) + keywords.map(Row.keyword)
+            + ranked.map { .application(candidates[Int($0)]) }
+    }
+
+    private func calculationRows(for query: String) -> [Row] {
+        do {
+            return [.calculation(try calculate(expression: query))]
+        } catch CalculationError.DivisionByZero {
+            return [.calculationFailure(.divisionByZero)]
+        } catch CalculationError.OutOfRange {
+            return [.calculationFailure(.outOfRange)]
+        } catch {
+            return []
+        }
     }
 }

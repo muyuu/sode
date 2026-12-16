@@ -1,4 +1,5 @@
 import AppKit
+import SodeCore
 import SodeKit
 
 /// ランチャーのパネル。入力欄と、今の状態の一覧を出す。
@@ -85,7 +86,9 @@ final class LauncherPanelController: NSObject {
 
         case .finished(let action):
             close()
-            onFinish(action)
+            if let action {
+                onFinish(action)
+            }
         }
     }
 
@@ -191,7 +194,7 @@ final class LauncherPanelController: NSObject {
         modeBadge.isHidden = mode == .root
         searchField.placeholderString =
             switch mode {
-            case .root: "アプリの名前、またはキーワード"
+            case .root: "アプリの名前、キーワード、または式"
             case .history: "履歴を検索（空のときに ⌫ で戻る）"
             }
 
@@ -303,6 +306,23 @@ extension LauncherPanelController: NSTableViewDataSource, NSTableViewDelegate {
             let cell: EntryCellView = reusableCell(in: tableView)
             cell.show(EntrySummary(of: entry.text))
             return cell
+
+        case .calculation(let calculation):
+            let cell: CalculationCellView = reusableCell(in: tableView)
+            cell.show(expression: launcher.query, result: calculation)
+            return cell
+
+        case .calculationFailure(let failure):
+            let cell: CalculationCellView = reusableCell(in: tableView)
+            cell.show(expression: launcher.query, failure: Self.message(of: failure))
+            return cell
+        }
+    }
+
+    private static func message(of failure: Launcher.CalculationFailure) -> String {
+        switch failure {
+        case .divisionByZero: "0 では割れません"
+        case .outOfRange: "桁が多すぎて計算できません"
         }
     }
 
@@ -491,6 +511,85 @@ private final class ApplicationCellView: RowCellView {
 
     override func updateColors() {
         nameLabel.textColor = isSelected ? .alternateSelectedControlTextColor : .labelColor
+    }
+}
+
+/// 式と、その結果か、結果を出せない理由。
+private final class CalculationCellView: RowCellView {
+    private let iconView = NSImageView()
+    private let expressionLabel = NSTextField(labelWithString: "")
+    private let resultLabel = NSTextField(labelWithString: "")
+
+    private var isFailure = false
+
+    required init() {
+        super.init()
+
+        iconView.image = NSImage(
+            systemSymbolName: "plus.forwardslash.minus", accessibilityDescription: "計算")
+        iconView.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 15, weight: .regular)
+
+        expressionLabel.font = .systemFont(ofSize: 13)
+        expressionLabel.lineBreakMode = .byTruncatingMiddle
+        expressionLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        // 幅が足りないときは、式を省いて、結果を残す。
+        resultLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        resultLabel.setContentHuggingPriority(.required, for: .horizontal)
+
+        for view in [iconView, expressionLabel, resultLabel] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(view)
+        }
+        NSLayoutConstraint.activate([
+            iconView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
+            iconView.centerYAnchor.constraint(equalTo: centerYAnchor),
+            iconView.widthAnchor.constraint(equalToConstant: 22),
+            iconView.heightAnchor.constraint(equalToConstant: 22),
+
+            expressionLabel.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 8),
+            expressionLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
+
+            resultLabel.leadingAnchor.constraint(
+                equalTo: expressionLabel.trailingAnchor, constant: 6),
+            resultLabel.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -4),
+            resultLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
+        ])
+    }
+
+    func show(expression: String, result: Calculation) {
+        isFailure = false
+        expressionLabel.stringValue = expression.trimmingCharacters(in: .whitespaces)
+
+        resultLabel.font = .monospacedDigitSystemFont(ofSize: 13, weight: .semibold)
+        resultLabel.stringValue = "\(result.isRounded ? "≈" : "=") \(result.display)"
+
+        updateColors()
+    }
+
+    func show(expression: String, failure: String) {
+        isFailure = true
+        expressionLabel.stringValue = expression.trimmingCharacters(in: .whitespaces)
+
+        resultLabel.font = .systemFont(ofSize: 13)
+        resultLabel.stringValue = failure
+
+        updateColors()
+    }
+
+    override func updateColors() {
+        let quiet: NSColor = isSelected ? .alternateSelectedControlTextColor : .secondaryLabelColor
+
+        iconView.contentTintColor = quiet
+        expressionLabel.textColor = quiet
+        resultLabel.textColor =
+            if isSelected {
+                .alternateSelectedControlTextColor
+            } else if isFailure {
+                .secondaryLabelColor
+            } else {
+                .labelColor
+            }
     }
 }
 

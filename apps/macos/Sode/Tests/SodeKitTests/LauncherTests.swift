@@ -67,6 +67,8 @@ private final class Fixture {
         case .keyword(let keyword): "keyword:\(keyword.word)"
         case .application(let application): "app:\(application.name)"
         case .entry(let entry): "entry:\(entry.text)"
+        case .calculation(let calculation): "calculation:\(calculation.value)"
+        case .calculationFailure(let failure): "calculationFailure:\(failure)"
         }
     }
 }
@@ -251,6 +253,78 @@ private final class Fixture {
     #expect(fixture.launcher.confirm() == .enteredMode)
 
     #expect(fixture.launcher.mode == .history)
+}
+
+// MARK: 式の計算
+
+@MainActor
+@Test func 式を打つと_結果が先頭に並び_アプリがその下に並ぶ() throws {
+    let fixture = try Fixture(apps: [app("1+1 Math"), app("Notes")])
+    fixture.launcher.open()
+
+    fixture.launcher.setQuery("1+1")
+
+    #expect(fixture.shown == ["calculation:2", "app:1+1 Math"])
+    #expect(fixture.selected == "calculation:2")
+    #expect(fixture.launcher.emptyReason == nil)
+}
+
+@MainActor
+@Test func 数だけの入力や_途中の式では_結果は並ばない() throws {
+    let fixture = try Fixture(apps: [app("42 Notes")])
+    fixture.launcher.open()
+
+    fixture.launcher.setQuery("42")
+    #expect(fixture.shown == ["app:42 Notes"])
+
+    fixture.launcher.setQuery("1 +")
+    #expect(fixture.shown.isEmpty)
+    #expect(fixture.launcher.emptyReason == .noMatch)
+}
+
+@MainActor
+@Test func 結果を確定すると_結果の数がクリップボードに入り_閉じるだけになる() throws {
+    let fixture = try Fixture()
+    fixture.launcher.open()
+    fixture.launcher.setQuery("1000 * 1.2345")
+
+    #expect(fixture.launcher.confirm() == .finished(nil))
+
+    #expect(fixture.pasteboard.plainText == "1234.5")
+}
+
+@MainActor
+@Test func _0_で割る式は_結果の代わりに_割れないことが並び_確定できない() throws {
+    let fixture = try Fixture()
+    fixture.launcher.open()
+
+    fixture.launcher.setQuery("1 / 0")
+
+    #expect(fixture.shown == ["calculationFailure:divisionByZero"])
+    #expect(fixture.launcher.emptyReason == nil)
+    #expect(fixture.launcher.confirm() == .nothing)
+    #expect(fixture.pasteboard.changeCount == 0)
+}
+
+@MainActor
+@Test func 扱える範囲を超える式は_結果の代わりに_超えていることが並ぶ() throws {
+    let fixture = try Fixture()
+    fixture.launcher.open()
+
+    fixture.launcher.setQuery("99999999999999999999 * 99999999999999999999")
+
+    #expect(fixture.shown == ["calculationFailure:outOfRange"])
+    #expect(fixture.launcher.confirm() == .nothing)
+}
+
+@MainActor
+@Test func 履歴の一覧では_式を計算しない() throws {
+    let fixture = try Fixture(history: ["1+1", "a"])
+    fixture.enterHistory()
+
+    fixture.launcher.setQuery("1+1")
+
+    #expect(fixture.shown == ["entry:1+1"])
 }
 
 // MARK: 履歴の一覧
