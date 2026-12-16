@@ -59,3 +59,26 @@ open apps/macos/build/Sode.app
 許可が無い間も、確定した項目はクリップボードに入るので、⌘V で貼り付けられる。
 
 ビルドし直すと、許可が外れる。「アクセシビリティ」の一覧から sode を「−」で消して、追加し直す。
+
+## Windows
+
+アプリはまだ無い。コアを C# から呼ぶためのバインディングを、ビルドしてテストできる。
+
+### バインディングをビルドしてテストする
+
+次のものが要る。
+
+- [Rust](https://rustup.rs)（MSVC のツールチェーン。rustup の既定）
+- Visual Studio か Build Tools for Visual Studio の「C++ によるデスクトップ開発」
+- [.NET SDK](https://dotnet.microsoft.com/download) 10
+- Git
+
+リポのルートで実行する。1 つ目が、コアをビルドして、C# のコードとコアの DLL を生成する。初回は、生成器のビルドに数分かかる。
+
+```powershell
+powershell -ExecutionPolicy Bypass -File apps\windows\generate-bindings.ps1
+```
+
+```powershell
+dotnet test apps\windows\Sode.slnx
+```

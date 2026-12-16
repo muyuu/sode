@@ -1,0 +1,33 @@
+name: Windows
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**"]
+
+  # コアのインターフェイスを変えて C# 側が壊れたことは、Windows でしか分からない。
+  # Windows のランナーは割高なので、PR では Windows アプリに関わる変更のときだけ実行する。
+  pull_request:
+    paths:
+      - "core/**"
+      - "apps/windows/**"
+      - "tools/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/windows.yml"
+
+jobs:
+  windows:
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      # Windows に標準で入っている Windows PowerShell で動くことを確かめる。
+      - run: powershell -ExecutionPolicy Bypass -File apps\windows\generate-bindings.ps1
+
+      - run: dotnet test apps\windows\Sode.slnx
