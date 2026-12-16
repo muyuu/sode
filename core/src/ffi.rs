@@ -11,7 +11,7 @@ use std::time::SystemTime;
 use crate::history;
 use crate::{Entry, EntryId, HistoryError};
 
-/// コピーされたテキストの履歴。
+/// コピーされたテキスト・画像・ファイルの履歴。
 ///
 /// 内容は保存先のファイルに書かれ、同じパスで開き直すと元のまま戻る。
 /// 変更する操作が失敗したときは、履歴も保存先も変わらない。
@@ -62,16 +62,58 @@ impl History {
         self.lock().add(text, copied_at)
     }
 
+    /// PNG の画像を履歴の先頭に入れる。`copied_at` はコピーされた時刻。
+    ///
+    /// 幅と高さは `png` から読む。読むのは先頭の IHDR までで、その先が画像として
+    /// 正しいかは確かめない。
+    ///
+    /// 同じデータの画像の項目が既にあるときは、新しい項目を作らず、その項目を
+    /// 識別子を保ったまま先頭に移して時刻を `copied_at` にする。
+    /// 件数が上限を超えたら、古い項目から消える。
+    ///
+    /// `png` が 20 MiB を超えるときは `HistoryError::ImageTooLarge`、
+    /// PNG として読めないときは `HistoryError::InvalidImage` を返す。
+    /// 保存先に書けないときは `HistoryError::StorageUnavailable` を返す。
+    pub fn add_image(&self, png: Vec<u8>, copied_at: SystemTime) -> Result<(), HistoryError> {
+        self.lock().add_image(png, copied_at)
+    }
+
+    /// コピーされたファイルを履歴の先頭に入れる。`copied_at` はコピーされた時刻。
+    ///
+    /// 入れるのは `paths` だけで、ファイルの中身は読まない。
+    ///
+    /// 同じ並びのパスの項目が既にあるときは、新しい項目を作らず、その項目を
+    /// 識別子を保ったまま先頭に移して時刻を `copied_at` にする。
+    /// `paths` が空のときは追加しない。
+    /// 件数が上限を超えたら、古い項目から消える。
+    ///
+    /// 保存先に書けないときは `HistoryError::StorageUnavailable` を返す。
+    pub fn add_files(&self, paths: Vec<String>, copied_at: SystemTime) -> Result<(), HistoryError> {
+        self.lock().add_files(paths, copied_at)
+    }
+
     /// 全項目を新しい順に返す。
     pub fn entries(&self) -> Vec<Entry> {
         self.lock().entries()
     }
 
-    /// `query` の語をすべてテキストに含む項目を、新しい順に返す。
+    /// `id` の画像の項目の PNG のデータを返す。
     ///
-    /// `query` は空白（全角スペースを含む）で語に区切る。語の順序や、テキストの中での
+    /// その項目が無いとき、画像の項目でないときは `HistoryError::EntryNotFound` を、
+    /// 保存先を読めないときは `HistoryError::StorageUnavailable` を返す。
+    pub fn image_data(&self, id: EntryId) -> Result<Vec<u8>, HistoryError> {
+        self.lock().image_data(id)
+    }
+
+    /// `query` の語をすべて含む項目を、新しい順に返す。
+    ///
+    /// `query` は空白（全角スペースを含む）で語に区切る。語の順序や、項目の中での
     /// 位置は問わない。語が 1 つも無い（空、または空白だけの）ときは、
     /// `entries` と同じく全項目を返す。
+    ///
+    /// 語を探すのは、テキストの項目ではそのテキスト、ファイルの項目ではパス。
+    /// ファイルの項目は、語ごとに、どれかのパスに含めば一致する。
+    /// 画像の項目は、語が 1 つでもあれば一致しない。
     ///
     /// 大文字と小文字は、ASCII 以外の文字も含めて区別しない。
     /// ひらがなとカタカナ、全角と半角は区別する。
@@ -117,6 +159,7 @@ mod tests {
     use tempfile::TempDir;
 
     use super::*;
+    use crate::Content;
 
     fn at(secs: u64) -> SystemTime {
         SystemTime::UNIX_EPOCH + Duration::from_secs(secs)
@@ -150,6 +193,43 @@ mod tests {
 
         history.clear().unwrap();
         assert_eq!(texts(history.entries()), [] as [&str; 0]);
+    }
+
+    #[test]
+    fn 開いた履歴に_画像とファイルの追加と_画像のデータの取得ができる() {
+        let dir = tempfile::tempdir().unwrap();
+        let history = History::open(store_path(&dir)).unwrap();
+        let mut png = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR".to_vec();
+        png.extend_from_slice(&[0, 0, 0, 3, 0, 0, 0, 2]);
+
+        history.add_image(png.clone(), at(1)).unwrap();
+        history
+            .add_files(vec!["/tmp/a.txt".to_string()], at(2))
+            .unwrap();
+
+        let entries = history.entries();
+        assert_eq!(
+            entries.iter().map(|e| &e.content).collect::<Vec<_>>(),
+            [
+                &Content::Files {
+                    paths: vec!["/tmp/a.txt".to_string()]
+                },
+                &Content::Image {
+                    width: 3,
+                    height: 2,
+                    byte_size: 24
+                },
+            ]
+        );
+        assert_eq!(history.image_data(entries[1].id), Ok(png));
+        assert_eq!(
+            history.image_data(entries[0].id),
+            Err(HistoryError::EntryNotFound)
+        );
+        assert_eq!(
+            history.add_image(b"not a png".to_vec(), at(3)),
+            Err(HistoryError::InvalidImage)
+        );
     }
 
     #[test]
