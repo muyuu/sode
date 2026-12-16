@@ -152,6 +152,29 @@ impl History {
     }
 }
 
+/// `candidates` のうち `query` に一致するものの位置を、一致の強い順に返す。
+///
+/// 候補 1 つは、同じものを指す名前の並び（表示される名前と英語の名前など）。
+/// `query` を空白で区切った語のすべてを、どれか 1 つの名前が含むときに一致する。
+/// 大文字と小文字は、ASCII 以外の文字も含めて区別しない。
+///
+/// 一致の強さは、強い順に次の 3 段階。候補の強さは、その名前のうち最も強いもの。
+/// 同じ強さの候補は、`candidates` での順に並ぶ。
+///
+/// 1. 名前が `query` で始まる。
+/// 2. どの語も、名前の中のどれかの語の先頭に一致する。
+///    名前の中の語は、文字と数字以外で区切ったもの。
+/// 3. どの語も、名前のどこかに含まれる。
+///
+/// `query` が空か空白だけのときは、何も返さない。
+#[uniffi::export]
+pub fn rank_by_name(query: &str, candidates: Vec<Vec<String>>) -> Vec<u64> {
+    crate::names::rank_by_name(query, &candidates)
+        .into_iter()
+        .map(|index| index as u64)
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::Duration;

@@ -7,6 +7,8 @@ use std::time::SystemTime;
 
 use store::Store;
 
+use crate::text::fold_case;
+
 /// 履歴の項目の識別子。
 ///
 /// 1 つの保存先の中で一意で、開き直しても変わらない。
@@ -378,12 +380,6 @@ fn png_dimensions(png: &[u8]) -> Option<(u32, u32)> {
     let height = u32::from_be_bytes(header[20..24].try_into().ok()?);
 
     (width > 0 && height > 0).then_some((width, height))
-}
-
-// `str::to_lowercase` は語末の Σ だけを ς にするので、同じ文字が位置によって
-// 一致しなくなる。位置に依らないよう 1 文字ずつ変換する。
-fn fold_case(text: &str) -> String {
-    text.chars().flat_map(char::to_lowercase).collect()
 }
 
 /// [`History`] の操作の失敗。
