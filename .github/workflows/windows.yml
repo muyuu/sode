@@ -36,6 +36,6 @@ jobs:
           key: uniffi-bindgen-cs-${{ runner.os }}-${{ hashFiles('apps/windows/generate-bindings.ps1') }}
 
       # Windows に標準で入っている Windows PowerShell で動くことを確かめる。
-      - run: powershell -ExecutionPolicy Bypass -File apps\windows\generate-bindings.ps1
+      - run: powershell -ExecutionPolicy Bypass -File apps\windows\build.ps1
 
       - run: dotnet test --solution apps\windows\Sode.slnx

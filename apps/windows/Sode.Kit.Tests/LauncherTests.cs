@@ -1,0 +1,429 @@
+using Sode.Core;
+using Sode.Core.Tests;
+
+namespace Sode.Kit.Tests;
+
+public class LauncherTests
+{
+    private sealed class FakeCatalog : IAppCatalog
+    {
+        public IReadOnlyList<InstalledApp> Apps { get; set; } = [];
+
+        public int ReloadCount { get; private set; }
+
+        public void Reload()
+        {
+            ReloadCount++;
+        }
+    }
+
+    private static InstalledApp App(string name) => new($"id:{name}", name);
+
+    /// <summary>
+    /// 捨てるときに消える保存先の履歴と、アプリの一覧を持つランチャー。
+    /// </summary>
+    private sealed class Fixture : IDisposable
+    {
+        private readonly TemporaryStore _store = new();
+
+        public FakeCatalog Catalog { get; } = new();
+
+        public FakeClipboard Clipboard { get; } = new();
+
+        public History History { get; }
+
+        public Launcher Launcher { get; }
+
+        /// <summary>
+        /// <paramref name="history"/> を先頭から順に追加した履歴で作る。後ろのものほど新しい。
+        /// </summary>
+        public Fixture(InstalledApp[]? apps = null, string[]? history = null)
+        {
+            History = History.Open(_store.Path);
+            var texts = history ?? [];
+            for (var i = 0; i < texts.Length; i++)
+            {
+                History.Add(texts[i], DateTime.UnixEpoch.AddSeconds(i));
+            }
+
+            Catalog.Apps = apps ?? [];
+            Launcher = new Launcher(Catalog, History, Clipboard);
+        }
+
+        /// <summary>
+        /// 一覧の行を、種類が分かる文字列にしたもの。
+        /// </summary>
+        public string[] Shown => [.. Launcher.Rows.Select(Describe)];
+
+        public string? Selected =>
+            Launcher.SelectedIndex is { } index ? Describe(Launcher.Rows[index]) : null;
+
+        /// <summary>
+        /// 最初の状態から、キーワードで履歴の一覧に入る。
+        /// </summary>
+        public void EnterHistory()
+        {
+            Launcher.Open();
+            Launcher.SetQuery("cb");
+            Launcher.Confirm();
+        }
+
+        public void Dispose()
+        {
+            History.Dispose();
+            _store.Dispose();
+        }
+
+        private static string Describe(LauncherRow row) => row switch
+        {
+            LauncherRow.Keyword keyword => $"keyword:{keyword.Value.Word}",
+            LauncherRow.App app => $"app:{app.Value.Name}",
+            LauncherRow.HistoryEntry entry => $"entry:{entry.Value.Text}",
+            _ => throw new ArgumentOutOfRangeException(nameof(row)),
+        };
+    }
+
+    private static void AssertShown(Fixture fixture, params string[] expected) =>
+        Assert.Equal(expected, fixture.Shown);
+
+    private static readonly LauncherOutcome Nothing = new LauncherOutcome.Nothing();
+    private static readonly LauncherOutcome EnteredMode = new LauncherOutcome.EnteredMode();
+
+    private static LauncherOutcome Finished(LauncherAction action) =>
+        new LauncherOutcome.Finished(action);
+
+    // 最初の状態
+
+    [Fact]
+    public void 開くと_最初の状態で_アプリは並ばず_キーワードが並ぶ()
+    {
+        using var fixture = new Fixture(apps: [App("Notes")], history: ["a"]);
+
+        fixture.Launcher.Open();
+
+        Assert.Equal(LauncherMode.Root, fixture.Launcher.Mode);
+        Assert.Equal("", fixture.Launcher.Query);
+        AssertShown(fixture, "keyword:cb");
+        Assert.Equal("keyword:cb", fixture.Selected);
+        Assert.Null(fixture.Launcher.EmptyReason);
+    }
+
+    [Fact]
+    public void 文字を打つと_アプリが名前で絞られ_先頭が選ばれる()
+    {
+        using var fixture = new Fixture(apps: [App("Calculator"), App("Calendar"), App("Notes")]);
+        fixture.Launcher.Open();
+
+        fixture.Launcher.SetQuery("CAL");
+
+        Assert.Equal("CAL", fixture.Launcher.Query);
+        AssertShown(fixture, "app:Calculator", "app:Calendar");
+        Assert.Equal("app:Calculator", fixture.Selected);
+    }
+
+    [Fact]
+    public void アプリは_日本語の名前でも絞られる()
+    {
+        using var fixture = new Fixture(apps: [App("メモ帳"), App("電卓")]);
+        fixture.Launcher.Open();
+
+        fixture.Launcher.SetQuery("メモ");
+
+        AssertShown(fixture, "app:メモ帳");
+    }
+
+    [Fact]
+    public void アプリは_一致の強い順に並ぶ()
+    {
+        using var fixture = new Fixture(
+            apps: [App("Console"), App("Visual Studio Code"), App("Xcode")]);
+        fixture.Launcher.Open();
+
+        fixture.Launcher.SetQuery("code");
+
+        AssertShown(fixture, "app:Visual Studio Code", "app:Xcode");
+    }
+
+    [Fact]
+    public void 入力を消すと_アプリは並ばず_キーワードに戻る()
+    {
+        using var fixture = new Fixture(apps: [App("Notes")]);
+        fixture.Launcher.Open();
+        fixture.Launcher.SetQuery("no");
+
+        fixture.Launcher.SetQuery("");
+
+        AssertShown(fixture, "keyword:cb");
+    }
+
+    [Fact]
+    public void 一致するアプリが無いときは_一致が無いことが分かる()
+    {
+        using var fixture = new Fixture(apps: [App("Notes")]);
+        fixture.Launcher.Open();
+
+        fixture.Launcher.SetQuery("zzz");
+
+        AssertShown(fixture);
+        Assert.Null(fixture.Launcher.SelectedIndex);
+        Assert.Equal(LauncherEmptyReason.NoMatch, fixture.Launcher.EmptyReason);
+        Assert.Equal(Nothing, fixture.Launcher.Confirm());
+    }
+
+    [Fact]
+    public void 絞り込みは_そのときのアプリの一覧で行う()
+    {
+        using var fixture = new Fixture(apps: [App("Notes")]);
+        fixture.Launcher.Open();
+        fixture.Launcher.SetQuery("no");
+
+        fixture.Catalog.Apps = [App("Notes"), App("Notion")];
+        fixture.Launcher.SetQuery("not");
+
+        AssertShown(fixture, "app:Notes", "app:Notion");
+    }
+
+    [Fact]
+    public void 開くたびに_アプリの探し直しを始める()
+    {
+        using var fixture = new Fixture();
+        Assert.Equal(0, fixture.Catalog.ReloadCount);
+
+        fixture.Launcher.Open();
+        fixture.Launcher.SetQuery("a");
+        fixture.Launcher.Open();
+
+        Assert.Equal(2, fixture.Catalog.ReloadCount);
+    }
+
+    [Fact]
+    public void 行の選択は_上下で動き_端では止まる()
+    {
+        using var fixture = new Fixture(apps: [App("Notability"), App("Notes"), App("Notion")]);
+        fixture.Launcher.Open();
+        fixture.Launcher.SetQuery("not");
+
+        fixture.Launcher.SelectPrevious();
+        Assert.Equal("app:Notability", fixture.Selected);
+
+        fixture.Launcher.SelectNext();
+        fixture.Launcher.SelectNext();
+        fixture.Launcher.SelectNext();
+        Assert.Equal("app:Notion", fixture.Selected);
+
+        fixture.Launcher.Select(1);
+        Assert.Equal("app:Notes", fixture.Selected);
+
+        fixture.Launcher.Select(3);
+        fixture.Launcher.Select(-1);
+        Assert.Equal("app:Notes", fixture.Selected);
+    }
+
+    [Fact]
+    public void アプリを確定すると_そのアプリを開くことになる()
+    {
+        var notes = App("Notes");
+        using var fixture = new Fixture(apps: [App("Notability"), notes]);
+        fixture.Launcher.Open();
+        fixture.Launcher.SetQuery("not");
+        fixture.Launcher.SelectNext();
+
+        Assert.Equal(Finished(new LauncherAction.OpenApp(notes)), fixture.Launcher.Confirm());
+        Assert.Equal(0, fixture.Clipboard.WriteCount);
+    }
+
+    // キーワード
+
+    [Fact]
+    public void キーワードを打つと_キーワードがアプリより上に並ぶ()
+    {
+        using var fixture = new Fixture(apps: [App("CB Radio")]);
+        fixture.Launcher.Open();
+
+        fixture.Launcher.SetQuery("cb");
+        AssertShown(fixture, "keyword:cb", "app:CB Radio");
+        Assert.Equal("keyword:cb", fixture.Selected);
+
+        fixture.Launcher.SetQuery(" CB ");
+        AssertShown(fixture, "keyword:cb", "app:CB Radio");
+    }
+
+    [Fact]
+    public void キーワードの途中までや_続きのある入力では_キーワードは並ばない()
+    {
+        using var fixture = new Fixture(apps: [App("CB Radio")]);
+        fixture.Launcher.Open();
+
+        fixture.Launcher.SetQuery("c");
+        AssertShown(fixture, "app:CB Radio");
+
+        fixture.Launcher.SetQuery("cb r");
+        AssertShown(fixture, "app:CB Radio");
+    }
+
+    [Fact]
+    public void キーワードを確定すると_履歴の一覧に切り替わり_入力は空になる()
+    {
+        using var fixture = new Fixture(apps: [App("Notes")], history: ["a", "b"]);
+        fixture.Launcher.Open();
+        fixture.Launcher.SetQuery("cb");
+
+        Assert.Equal(EnteredMode, fixture.Launcher.Confirm());
+
+        Assert.Equal(LauncherMode.History, fixture.Launcher.Mode);
+        Assert.Equal("", fixture.Launcher.Query);
+        AssertShown(fixture, "entry:b", "entry:a");
+        Assert.Equal("entry:b", fixture.Selected);
+    }
+
+    [Fact]
+    public void 何も打たずに並んだキーワードを確定しても_履歴の一覧に切り替わる()
+    {
+        using var fixture = new Fixture(history: ["a"]);
+        fixture.Launcher.Open();
+
+        Assert.Equal(EnteredMode, fixture.Launcher.Confirm());
+
+        Assert.Equal(LauncherMode.History, fixture.Launcher.Mode);
+    }
+
+    // 履歴の一覧
+
+    [Fact]
+    public void 履歴の一覧では_入力で履歴が絞られ_アプリもキーワードも並ばない()
+    {
+        using var fixture = new Fixture(
+            apps: [App("Apple Music")], history: ["apple pie", "banana", "cb", "pineapple"]);
+        fixture.EnterHistory();
+
+        fixture.Launcher.SetQuery("APPLE");
+        AssertShown(fixture, "entry:pineapple", "entry:apple pie");
+        Assert.Equal("entry:pineapple", fixture.Selected);
+
+        fixture.Launcher.SetQuery("cb");
+        AssertShown(fixture, "entry:cb");
+    }
+
+    [Fact]
+    public void 履歴の項目を確定すると_クリップボードに入り_履歴の先頭に移り_貼り付けることになる()
+    {
+        using var fixture = new Fixture(history: ["a", "b", "c"]);
+        fixture.EnterHistory();
+        fixture.Launcher.SelectNext();
+        fixture.Launcher.SelectNext();
+
+        Assert.Equal(Finished(new LauncherAction.PasteClipboard()), fixture.Launcher.Confirm());
+
+        Assert.Equal("a", fixture.Clipboard.Text);
+        Assert.Equal(
+            new[] { "a", "c", "b" }, fixture.History.Entries().Select(entry => entry.Text).ToArray());
+    }
+
+    [Fact]
+    public void クリップボードに入れられないときは_確定せず_履歴も変わらない()
+    {
+        using var fixture = new Fixture(history: ["a", "b"]);
+        fixture.EnterHistory();
+        fixture.Launcher.SelectNext();
+        fixture.Clipboard.IsBusy = true;
+
+        Assert.Equal(Nothing, fixture.Launcher.Confirm());
+
+        Assert.Null(fixture.Clipboard.Text);
+        Assert.Equal(
+            new[] { "b", "a" }, fixture.History.Entries().Select(entry => entry.Text).ToArray());
+        Assert.Equal("entry:a", fixture.Selected);
+    }
+
+    [Fact]
+    public void 履歴の一覧は_履歴が空のとき_空であることが分かる()
+    {
+        using var fixture = new Fixture();
+        fixture.EnterHistory();
+
+        Assert.Equal(LauncherMode.History, fixture.Launcher.Mode);
+        AssertShown(fixture);
+        Assert.Equal(LauncherEmptyReason.NoItems, fixture.Launcher.EmptyReason);
+
+        fixture.Launcher.SetQuery("a");
+        Assert.Equal(LauncherEmptyReason.NoItems, fixture.Launcher.EmptyReason);
+        Assert.Equal(Nothing, fixture.Launcher.Confirm());
+    }
+
+    [Fact]
+    public void 履歴の検索に一致する項目が無いときは_一致が無いことが分かる()
+    {
+        using var fixture = new Fixture(history: ["apple"]);
+        fixture.EnterHistory();
+
+        fixture.Launcher.SetQuery("cherry");
+
+        AssertShown(fixture);
+        Assert.Equal(LauncherEmptyReason.NoMatch, fixture.Launcher.EmptyReason);
+    }
+
+    // 戻る・出し直す
+
+    [Fact]
+    public void 履歴の一覧で_入力が空のときに戻ると_最初の状態になる()
+    {
+        using var fixture = new Fixture(history: ["a"]);
+        fixture.EnterHistory();
+
+        Assert.True(fixture.Launcher.LeaveMode());
+
+        Assert.Equal(LauncherMode.Root, fixture.Launcher.Mode);
+        Assert.Equal("", fixture.Launcher.Query);
+        AssertShown(fixture, "keyword:cb");
+    }
+
+    [Fact]
+    public void 入力が残っている間は_戻らない()
+    {
+        using var fixture = new Fixture(history: ["a"]);
+        fixture.EnterHistory();
+        fixture.Launcher.SetQuery("a");
+
+        Assert.False(fixture.Launcher.LeaveMode());
+
+        Assert.Equal(LauncherMode.History, fixture.Launcher.Mode);
+        AssertShown(fixture, "entry:a");
+    }
+
+    [Fact]
+    public void 最初の状態では_戻る先が無い()
+    {
+        using var fixture = new Fixture();
+        fixture.Launcher.Open();
+
+        Assert.False(fixture.Launcher.LeaveMode());
+        Assert.Equal(LauncherMode.Root, fixture.Launcher.Mode);
+    }
+
+    [Fact]
+    public void 出し直すと_最初の状態から始まる()
+    {
+        using var fixture = new Fixture(history: ["a", "b"]);
+        fixture.EnterHistory();
+        fixture.Launcher.SetQuery("a");
+
+        fixture.Launcher.Open();
+
+        Assert.Equal(LauncherMode.Root, fixture.Launcher.Mode);
+        Assert.Equal("", fixture.Launcher.Query);
+        AssertShown(fixture, "keyword:cb");
+        Assert.Equal("keyword:cb", fixture.Selected);
+    }
+
+    [Fact]
+    public void 入り直した履歴の一覧には_その間に入った項目も並ぶ()
+    {
+        using var fixture = new Fixture(history: ["a"]);
+        fixture.EnterHistory();
+
+        fixture.History.Add("b", DateTime.UtcNow);
+        fixture.EnterHistory();
+
+        AssertShown(fixture, "entry:b", "entry:a");
+    }
+}

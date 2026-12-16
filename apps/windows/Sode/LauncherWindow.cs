@@ -1,0 +1,340 @@
+using System.ComponentModel;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using Sode.Kit;
+
+namespace Sode;
+
+/// <summary>
+/// ランチャーのウインドウ。入力を <see cref="Launcher"/> に渡し、その状態を描く。
+/// </summary>
+internal sealed class LauncherWindow : Window
+{
+    private readonly Launcher _launcher;
+    private readonly Action<LauncherAction, IntPtr> _onFinish;
+
+    private readonly TextBlock _modeTitle = new();
+    private readonly Border _modeBadge;
+    private readonly TextBox _input = new();
+    private readonly TextBlock _placeholder = new();
+    private readonly LauncherRowList _list;
+    private readonly TextBlock _empty = new();
+
+    private IntPtr _handle;
+    private IntPtr _previousWindow;
+    private bool _rendering;
+
+    /// <param name="onFinish">
+    /// 確定したものがウインドウを閉じて行うことを伴うときに、ウインドウを閉じた後に呼ばれる。
+    /// 2 つ目の引数は、ランチャーを出す前に使われていたウインドウ。無いときは 0。
+    /// </param>
+    public LauncherWindow(Launcher launcher, AppIcons icons, Action<LauncherAction, IntPtr> onFinish)
+    {
+        _launcher = launcher;
+        _onFinish = onFinish;
+        _list = new LauncherRowList(icons);
+
+        Title = "sode";
+        Width = 600;
+        Height = 400;
+        WindowStyle = WindowStyle.None;
+        ResizeMode = ResizeMode.NoResize;
+        WindowStartupLocation = WindowStartupLocation.Manual;
+        ShowInTaskbar = false;
+        Topmost = true;
+        Background = Brushes.White;
+        BorderBrush = Brushes.Gray;
+        BorderThickness = new Thickness(1);
+        FontSize = 14;
+
+        _modeBadge = new Border
+        {
+            Background = SystemColors.HighlightBrush,
+            CornerRadius = new CornerRadius(4),
+            Padding = new Thickness(8, 2, 8, 2),
+            Margin = new Thickness(12, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = _modeTitle,
+        };
+        _modeTitle.Foreground = SystemColors.HighlightTextBrush;
+
+        _input.FontSize = 20;
+        _input.BorderThickness = new Thickness(0);
+        _input.Background = Brushes.Transparent;
+        _input.Padding = new Thickness(10, 12, 10, 12);
+        _input.VerticalContentAlignment = VerticalAlignment.Center;
+        _input.TextChanged += (_, _) => InputChanged();
+
+        _placeholder.FontSize = 20;
+        _placeholder.Foreground = Brushes.Gray;
+        _placeholder.IsHitTestVisible = false;
+        _placeholder.Margin = new Thickness(14, 0, 0, 0);
+        _placeholder.VerticalAlignment = VerticalAlignment.Center;
+
+        var inputArea = new Grid();
+        inputArea.Children.Add(_placeholder);
+        inputArea.Children.Add(_input);
+
+        var header = new DockPanel();
+        DockPanel.SetDock(_modeBadge, Dock.Left);
+        header.Children.Add(_modeBadge);
+        header.Children.Add(inputArea);
+
+        var separator = new Border { Height = 1, Background = Brushes.LightGray };
+
+        _empty.Foreground = Brushes.Gray;
+        _empty.TextAlignment = TextAlignment.Center;
+        _empty.HorizontalAlignment = HorizontalAlignment.Center;
+        _empty.VerticalAlignment = VerticalAlignment.Center;
+
+        var body = new Grid();
+        body.Children.Add(_list);
+        body.Children.Add(_empty);
+
+        var root = new DockPanel();
+        DockPanel.SetDock(header, Dock.Top);
+        DockPanel.SetDock(separator, Dock.Top);
+        root.Children.Add(header);
+        root.Children.Add(separator);
+        root.Children.Add(body);
+        Content = root;
+
+        PreviewKeyDown += (_, e) => KeyPressed(e);
+        _list.PreviewMouseLeftButtonUp += (_, e) => RowClicked(e);
+        Deactivated += (_, _) => HideLauncher();
+    }
+
+    /// <summary>
+    /// 閉じていれば出し、出ていれば何もせずに閉じる。
+    /// </summary>
+    public void Toggle()
+    {
+        if (IsVisible)
+        {
+            HideLauncher();
+        }
+        else
+        {
+            ShowLauncher();
+        }
+    }
+
+    /// <summary>
+    /// 最初の状態にして、ポインターのあるディスプレイに出す。出ているときは、最初の状態に戻すだけ。
+    /// </summary>
+    public void ShowLauncher()
+    {
+        if (!IsVisible)
+        {
+            _previousWindow = NativeMethods.GetForegroundWindow();
+        }
+
+        _launcher.Open();
+        Render();
+
+        if (_handle == IntPtr.Zero)
+        {
+            _handle = new WindowInteropHelper(this).EnsureHandle();
+        }
+
+        MoveToScreenWithPointer();
+        Show();
+
+        // 倍率の違うディスプレイへ移ると、出した後にウインドウの大きさが変わることがある。
+        MoveToScreenWithPointer();
+
+        Activate();
+        _input.Focus();
+    }
+
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        // Alt+F4 で閉じると、ウインドウが破棄されて出し直せなくなる。
+        e.Cancel = true;
+        HideLauncher();
+
+        base.OnClosing(e);
+    }
+
+    private void HideLauncher()
+    {
+        if (IsVisible)
+        {
+            Hide();
+        }
+    }
+
+    private void InputChanged()
+    {
+        if (_rendering)
+        {
+            return;
+        }
+
+        _launcher.SetQuery(_input.Text);
+        Render();
+    }
+
+    // 変換中の Enter や上下、Backspace は、入力メソッドが受けて、ここには別のキー（ImeProcessed）として来る。
+    private void KeyPressed(KeyEventArgs e)
+    {
+        switch (e.Key)
+        {
+            case Key.Down:
+                _launcher.SelectNext();
+                Render();
+                break;
+
+            case Key.Up:
+                _launcher.SelectPrevious();
+                Render();
+                break;
+
+            case Key.Enter:
+                Confirm();
+                break;
+
+            case Key.Escape:
+                HideLauncher();
+                break;
+
+            case Key.Back when _input.Text.Length == 0 && _launcher.LeaveMode():
+                Render();
+                break;
+
+            default:
+                return;
+        }
+
+        e.Handled = true;
+    }
+
+    private void RowClicked(MouseButtonEventArgs e)
+    {
+        var element = e.OriginalSource as DependencyObject;
+        while (element is not null and not ListBoxItem)
+        {
+            element = VisualTreeHelper.GetParent(element);
+        }
+
+        if (element is not ListBoxItem container)
+        {
+            return;
+        }
+
+        _launcher.Select(_list.ItemContainerGenerator.IndexFromContainer(container));
+        Confirm();
+        e.Handled = true;
+    }
+
+    private void Confirm()
+    {
+        switch (_launcher.Confirm())
+        {
+            case LauncherOutcome.EnteredMode:
+                Render();
+                break;
+
+            case LauncherOutcome.Finished finished:
+                var previousWindow = _previousWindow;
+                HideLauncher();
+                _onFinish(finished.Action, previousWindow);
+                break;
+        }
+    }
+
+    private void Render()
+    {
+        // ここで入力欄を書き換えたことを、入力として扱わない。
+        _rendering = true;
+        try
+        {
+            if (_input.Text != _launcher.Query)
+            {
+                _input.Text = _launcher.Query;
+            }
+
+            var title = LauncherRowList.TitleOf(_launcher.Mode);
+            _modeTitle.Text = title;
+            _modeBadge.Visibility = title.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+            _placeholder.Text = _launcher.Mode switch
+            {
+                LauncherMode.Root => "アプリの名前、またはキーワード",
+                LauncherMode.History => "履歴を検索（空のときに Backspace で戻る）",
+                _ => "",
+            };
+            _placeholder.Visibility =
+                _input.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+            if (!ReferenceEquals(_list.ItemsSource, _launcher.Rows))
+            {
+                _list.ItemsSource = _launcher.Rows;
+            }
+            _list.SelectedIndex = _launcher.SelectedIndex ?? -1;
+            if (_list.SelectedItem is { } selected)
+            {
+                _list.ScrollIntoView(selected);
+            }
+
+            _empty.Text = (_launcher.Mode, _launcher.EmptyReason) switch
+            {
+                (_, null) => "",
+                (LauncherMode.Root, _) => "一致するアプリはありません",
+                (LauncherMode.History, LauncherEmptyReason.NoItems) =>
+                    "履歴はまだありません\nテキストをコピーすると、ここに並びます",
+                (LauncherMode.History, _) => "一致する項目はありません",
+                _ => "",
+            };
+        }
+        finally
+        {
+            _rendering = false;
+        }
+    }
+
+    /// <summary>
+    /// ポインターのあるディスプレイの、左右の中央、上から 35% の位置へ動かす。
+    /// </summary>
+    private void MoveToScreenWithPointer()
+    {
+        if (!NativeMethods.GetCursorPos(out var pointer))
+        {
+            return;
+        }
+
+        var monitor = NativeMethods.MonitorFromPoint(pointer, NativeMethods.MONITOR_DEFAULTTONEAREST);
+        var info = new NativeMethods.MONITORINFO
+        {
+            Size = (uint)System.Runtime.InteropServices.Marshal.SizeOf<NativeMethods.MONITORINFO>(),
+        };
+        if (!NativeMethods.GetMonitorInfo(monitor, ref info))
+        {
+            return;
+        }
+        var area = info.Work;
+
+        // 位置は物理ピクセルで決める。WPF の座標は倍率を掛ける前の値で、ディスプレイごとに倍率が違うと合わない。
+        // 先にそのディスプレイへ入れて、ウインドウの大きさをそこの倍率に合わせさせる。
+        Move(area.Left, area.Top);
+
+        if (!NativeMethods.GetWindowRect(_handle, out var frame))
+        {
+            return;
+        }
+
+        Move(
+            area.Left + (area.Width - frame.Width) / 2,
+            area.Top + (int)((area.Height - frame.Height) * 0.35));
+    }
+
+    private void Move(int x, int y)
+    {
+        NativeMethods.SetWindowPos(
+            _handle, IntPtr.Zero, x, y, 0, 0,
+            NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOZORDER | NativeMethods.SWP_NOACTIVATE);
+    }
+}
