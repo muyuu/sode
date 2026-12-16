@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- コアの C# バインディング。Generated の中身は ../generate-bindings.ps1 が作る。 -->
+
+  <PropertyGroup>
+    <!-- 生成されるコードが、ポインターを使う。 -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 生成されるコードは、コアを sode_core の名前で読み込む。参照する側の出力にも入る。 -->
+    <None Include="Generated\sode_core.dll" Link="sode_core.dll" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <Target Name="RequireGeneratedBindings" BeforeTargets="BeforeBuild">
+    <Error
+      Condition="!Exists('Generated\sode_core.cs') Or !Exists('Generated\sode_core.dll')"
+      Text="コアのバインディングが無い。先に apps\windows\generate-bindings.ps1 を実行する。" />
+  </Target>
+
+</Project>

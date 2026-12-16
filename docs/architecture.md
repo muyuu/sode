@@ -11,6 +11,8 @@ sode は、OS に依存しないコアと、OS ごとのアプリで構成する
 | `apps/macos/Sode/` | Swift | macOS アプリのパッケージ |
 | `apps/macos/SodeCore/` | Swift | コアの Swift バインディングのパッケージ |
 | `apps/windows/` | C# | Windows アプリ |
+| `apps/windows/Sode.Core/` | C# | コアの C# バインディングのプロジェクト |
+| `apps/windows/Sode.Core.Tests/` | C# | C# バインディングのテスト |
 | `tools/uniffi-bindgen-swift/` | Rust | Swift バインディングの生成器 |
 
 ## コアとアプリの分担
@@ -42,6 +44,20 @@ sode は、OS に依存しないコアと、OS ごとのアプリで構成する
 
 - `apps/macos/generate-bindings.sh` が、コアをビルドして、`apps/macos/SodeCore/Generated/` に Swift のコードとコアのライブラリを生成する。実行には Xcode が要る。
 - macOS アプリは、Swift パッケージ `apps/macos/SodeCore` のモジュール `SodeCore` を通してコアを呼ぶ。
+- コアを変更したら、生成し直す。
+
+### C#
+
+- `apps/windows/generate-bindings.ps1` が、コアを DLL としてビルドして、`apps/windows/Sode.Core/Generated/` に C# のコードとコアの DLL を生成する。実行には Rust と Visual Studio の C++ のビルドツールが要る。
+- 生成器は [uniffi-bindgen-cs](https://github.com/NordSecurity/uniffi-bindgen-cs)。版は、`generate-bindings.ps1` にコミットで固定する。生成器のリポにある `Cargo.lock` のとおりにビルドし、このリポのワークスペースには入れない。
+- Windows アプリは、プロジェクト `apps/windows/Sode.Core` の名前空間 `Sode.Core` を通してコアを呼ぶ。コアの DLL は、参照する側の出力にコピーされる。
+- 名前空間と、型に属さない操作を持つクラスの名前（`SodeCore`）は、`core/uniffi.toml` に書く。
+- C# での形
+  - 失敗は、例外 `HistoryException` の下位クラスで受け取る。
+  - 時刻は `DateTime`。渡すときは UTC のものを渡す。現地時刻のものは、UTC として読まれてずれる。細かさは 100 ナノ秒まで。
+  - 並びは配列。配列を持つ型（ファイルの項目の内容）は、`==` では参照で比べられる。
+  - `History` は、`Dispose` するまで保存先のファイルを開いている。
+- テストは xUnit で書き、Microsoft.Testing.Platform で実行する。`dotnet test` がそれを使う指定は、リポのルートの `global.json` に書く。`dotnet test` は、実行した場所から上へ `global.json` を探す。
 - コアを変更したら、生成し直す。
 
 ## macOS アプリ
@@ -165,9 +181,9 @@ sode は、OS に依存しないコアと、OS ごとのアプリで構成する
 ## 確認
 
 - CI は、変更したものに応じて次を実行する。
-  - コアを変更する PR: コアのテスト（Linux）、Swift バインディングの生成とそのテスト（macOS）、両方のアプリのビルドとテスト
+  - コアを変更する PR: コアのテスト（Linux）、Swift バインディングの生成とそのテスト（macOS）、C# バインディングの生成とそのテスト（Windows）、両方のアプリのビルドとテスト
   - 生成器を変更する PR: 上と同じ
-  - 片方のアプリだけを変更する PR: そのアプリのビルドとテスト（macOS アプリは、Swift バインディングの生成とそのテストも）
+  - 片方のアプリだけを変更する PR: そのアプリのビルドとテストと、そのアプリが使うバインディングの生成とそのテスト
   - ドキュメントだけを変更する PR: なし
   - main: 上に加えて、macOS と Windows でのコアのテスト
 - 挙動はコアのテストで確認する。

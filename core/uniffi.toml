@@ -1,2 +1,7 @@
 [bindings.swift]
 module_name = "SodeCore"
+
+[bindings.csharp]
+namespace = "Sode.Core"
+global_methods_class_name = "SodeCore"
+access_modifier = "public"

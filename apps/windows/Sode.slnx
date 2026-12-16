@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="Sode.Core/Sode.Core.csproj" />
+  <Project Path="Sode.Core.Tests/Sode.Core.Tests.csproj" />
+</Solution>

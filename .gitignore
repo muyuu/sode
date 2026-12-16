@@ -6,4 +6,11 @@
 # apps/macos/build-app.sh が生成する。
 /apps/macos/build/
 
+# apps/windows/generate-bindings.ps1 が生成する。
+/apps/windows/Sode.Core/Generated/
+
 .build/
+
+# .NET のビルドの出力。
+bin/
+obj/
