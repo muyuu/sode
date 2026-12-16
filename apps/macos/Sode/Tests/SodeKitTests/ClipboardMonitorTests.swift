@@ -1,3 +1,4 @@
+import AppKit
 import Testing
 
 @testable import SodeKit
@@ -96,6 +97,25 @@ func 履歴に残さない印の付いたコピーは_知らせない(marker: St
     monitor.poll()
 
     #expect(copied.texts.isEmpty)
+}
+
+@MainActor
+@Test func 履歴に残さない内容として書いたテキストは_読めるが_知らせない() {
+    // 名前を付けた別のクリップボードを使う。ユーザーのクリップボードには触れない。
+    let pasteboard = NSPasteboard.withUniqueName()
+    defer { pasteboard.releaseGlobally() }
+
+    var texts: [String] = []
+    let monitor = ClipboardMonitor(pasteboard: pasteboard) { texts.append($0) }
+
+    pasteboard.setPlainText("snippet", excludedFromHistory: true)
+    monitor.poll()
+    #expect(pasteboard.plainText == "snippet")
+    #expect(texts.isEmpty)
+
+    pasteboard.setPlainText("copied")
+    monitor.poll()
+    #expect(texts == ["copied"])
 }
 
 @MainActor
