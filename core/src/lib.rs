@@ -4,6 +4,8 @@ mod calculation;
 mod ffi;
 mod history;
 mod names;
+mod snippets;
+mod storage;
 mod text;
 
 uniffi::setup_scaffolding!();
@@ -11,3 +13,4 @@ uniffi::setup_scaffolding!();
 pub use calculation::{Calculation, CalculationError, calculate};
 pub use history::{Content, Entry, EntryId, History, HistoryError};
 pub use names::rank_by_name;
+pub use snippets::{Snippet, SnippetError, SnippetId, Snippets};

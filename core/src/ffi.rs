@@ -8,8 +8,8 @@ use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
 use std::time::SystemTime;
 
-use crate::history;
-use crate::{Entry, EntryId, HistoryError};
+use crate::{Entry, EntryId, HistoryError, history};
+use crate::{Snippet, SnippetError, SnippetId, snippets};
 
 /// コピーされたテキスト・画像・ファイルの履歴。
 ///
@@ -152,6 +152,102 @@ impl History {
     }
 }
 
+/// 名前と本文を持つスニペットの集まり。
+///
+/// 内容は保存先のファイルに書かれ、同じパスで開き直すと元のまま戻る。
+/// 変更する操作が失敗したときは、スニペットも保存先も変わらない。
+///
+/// どのスレッドからでも呼べる。操作は 1 つずつ順に行われる。
+#[derive(uniffi::Object)]
+pub struct Snippets {
+    inner: Mutex<snippets::Snippets>,
+}
+
+#[uniffi::export]
+impl Snippets {
+    /// `path` に保存するスニペットを開く。
+    ///
+    /// `path` にファイルが無いときは、途中のディレクトリも含めて作り、スニペットは 1 つも無い。
+    /// 履歴の保存先とは別のファイルにする。
+    ///
+    /// 保存先を開けない・読めないときは `SnippetError::StorageUnavailable`、
+    /// 内容が壊れているとき、スニペットの保存先でないときは
+    /// `SnippetError::StorageCorrupted` を返す。どちらの場合も保存先には手を加えない。
+    #[uniffi::constructor]
+    pub fn open(path: String) -> Result<Self, SnippetError> {
+        let inner = snippets::Snippets::open(PathBuf::from(path))?;
+
+        Ok(Self {
+            inner: Mutex::new(inner),
+        })
+    }
+
+    /// スニペットを追加して、追加したものを返す。
+    ///
+    /// `name` は、前後の空白を落として保存する。`body` は、そのまま保存する。
+    /// 同じ名前のスニペットがあっても追加する。
+    ///
+    /// 空白を落とした `name` が空のときは `SnippetError::EmptyName`、`body` が
+    /// 空文字列のときは `SnippetError::EmptyBody` を返す。両方のときは `EmptyName`。
+    /// 空白だけの `body` は、空として扱わない。
+    /// 保存先に書けないときは `SnippetError::StorageUnavailable` を返す。
+    pub fn add(&self, name: String, body: String) -> Result<Snippet, SnippetError> {
+        self.lock().add(name, body)
+    }
+
+    /// `id` のスニペットの名前と本文を変えて、変えた後のものを返す。識別子は変わらない。
+    ///
+    /// `name` と `body` の扱いと、空のときのエラーは、`add` と同じ。
+    /// そのスニペットが無いときは `SnippetError::SnippetNotFound` を、
+    /// 保存先に書けないときは `SnippetError::StorageUnavailable` を返す。
+    pub fn update(
+        &self,
+        id: SnippetId,
+        name: String,
+        body: String,
+    ) -> Result<Snippet, SnippetError> {
+        self.lock().update(id, name, body)
+    }
+
+    /// `id` のスニペットを削除する。
+    ///
+    /// そのスニペットが無いときは `SnippetError::SnippetNotFound` を、
+    /// 保存先に書けないときは `SnippetError::StorageUnavailable` を返す。
+    pub fn remove(&self, id: SnippetId) -> Result<(), SnippetError> {
+        self.lock().remove(id)
+    }
+
+    /// 全部のスニペットを、名前の順に返す。
+    ///
+    /// 名前は、大文字と小文字を区別せずに、文字のコードの順で比べる。数字、英字、ひらがな、
+    /// カタカナ、漢字の順になり、漢字は読みの順にならない。OS の言語の設定によらない。
+    /// 大文字と小文字だけが違う名前は大文字が先に、同じ名前は先に追加したものが先に並ぶ。
+    pub fn all(&self) -> Vec<Snippet> {
+        self.lock().all()
+    }
+
+    /// `query` の語をすべて含むスニペットを、名前の順に返す。
+    ///
+    /// `query` は空白（全角スペースを含む）で語に区切る。語は、名前か本文のどちらかに
+    /// 含まれていればよく、語ごとに違うほうに含まれていてもよい。語の順序や位置は問わない。
+    /// 語が 1 つも無い（空、または空白だけの）ときは、`all` と同じく全部を返す。
+    ///
+    /// 大文字と小文字は、ASCII 以外の文字も含めて区別しない。
+    /// ひらがなとカタカナ、全角と半角は区別する。
+    pub fn search(&self, query: &str) -> Vec<Snippet> {
+        self.lock().search(query)
+    }
+}
+
+impl Snippets {
+    fn lock(&self) -> MutexGuard<'_, snippets::Snippets> {
+        // 操作の途中でパニックしたスニペットは、保存先と食い違っているかもしれないので使わない。
+        self.inner
+            .lock()
+            .expect("スニペットの操作が途中でパニックしている")
+    }
+}
+
 /// `candidates` のうち `query` に一致するものの位置を、一致の強い順に返す。
 ///
 /// 候補 1 つは、同じものを指す名前の並び（表示される名前と英語の名前など）。
@@ -275,6 +371,43 @@ mod tests {
 
         history.add("a".to_string(), at(1)).unwrap();
         assert_eq!(texts(history.entries()), ["a"]);
+    }
+
+    #[test]
+    fn 開いたスニペットに_追加と変更と検索と削除ができる() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("snippets.db");
+        let snippets = Snippets::open(path.to_str().unwrap().to_string()).unwrap();
+
+        let b = snippets.add("b".to_string(), "本文".to_string()).unwrap();
+        let a = snippets.add("a".to_string(), "住所".to_string()).unwrap();
+        assert_eq!(snippets.all(), [a.clone(), b.clone()]);
+        assert_eq!(snippets.search("住所"), std::slice::from_ref(&a));
+
+        let c = snippets
+            .update(a.id, "c".to_string(), "本文".to_string())
+            .unwrap();
+        assert_eq!(snippets.all(), [b.clone(), c.clone()]);
+        assert_eq!(
+            snippets.add(" ".to_string(), "本文".to_string()),
+            Err(SnippetError::EmptyName)
+        );
+
+        snippets.remove(b.id).unwrap();
+        assert_eq!(snippets.all(), [c]);
+        assert_eq!(snippets.remove(b.id), Err(SnippetError::SnippetNotFound));
+    }
+
+    #[test]
+    fn スニペットを開けないときは_コアのエラーをそのまま返す() {
+        let dir = tempfile::tempdir().unwrap();
+
+        let result = Snippets::open(dir.path().to_str().unwrap().to_string());
+
+        assert!(matches!(
+            result,
+            Err(SnippetError::StorageUnavailable { .. })
+        ));
     }
 
     #[test]

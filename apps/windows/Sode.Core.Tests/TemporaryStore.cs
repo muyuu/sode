@@ -4,14 +4,22 @@ namespace Sode.Core.Tests;
 /// 捨てるときに消える、テスト用の保存先。
 /// </summary>
 /// <remarks>
-/// 開いている履歴は保存先のファイルを掴んでいるので、これより先に捨てる。
+/// 開いている履歴とスニペットは保存先のファイルを掴んでいるので、これより先に捨てる。
 /// </remarks>
 internal sealed class TemporaryStore : IDisposable
 {
     public string Directory { get; } =
         System.IO.Directory.CreateTempSubdirectory("sode-").FullName;
 
+    /// <summary>
+    /// 履歴の保存先。
+    /// </summary>
     public string Path => System.IO.Path.Combine(Directory, "history.db");
+
+    /// <summary>
+    /// スニペットの保存先。
+    /// </summary>
+    public string SnippetsPath => System.IO.Path.Combine(Directory, "snippets.db");
 
     public void Dispose()
     {

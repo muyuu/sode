@@ -2,23 +2,6 @@ import Foundation
 import SodeCore
 import Testing
 
-/// 捨てるときに消える、テスト用の保存先。
-private final class TemporaryStore {
-    let directory: URL
-
-    var path: String { directory.appendingPathComponent("history.db").path }
-
-    init() throws {
-        directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("sode-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    }
-
-    deinit {
-        try? FileManager.default.removeItem(at: directory)
-    }
-}
-
 private func at(_ seconds: TimeInterval) -> Date {
     Date(timeIntervalSince1970: seconds)
 }
