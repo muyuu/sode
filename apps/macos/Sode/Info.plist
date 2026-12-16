@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key>
+	<string>io.github.muyuu.sode</string>
+	<key>CFBundleName</key>
+	<string>sode</string>
+	<key>CFBundleExecutable</key>
+	<string>Sode</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<!-- build-app.sh が、コアの版に書き換える。 -->
+	<key>CFBundleShortVersionString</key>
+	<string>0.0.0</string>
+	<key>CFBundleVersion</key>
+	<string>0.0.0</string>
+	<!-- Package.swift の platforms と合わせる。 -->
+	<key>LSMinimumSystemVersion</key>
+	<string>13.0</string>
+	<!-- Dock に出さない。 -->
+	<key>LSUIElement</key>
+	<true/>
+</dict>
+</plist>
