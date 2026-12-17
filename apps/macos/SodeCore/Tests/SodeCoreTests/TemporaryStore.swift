@@ -10,6 +10,9 @@ final class TemporaryStore {
     /// スニペットの保存先。
     var snippetsPath: String { directory.appendingPathComponent("snippets.db").path }
 
+    /// アプリを開いた記録の保存先。
+    var appUsagePath: String { directory.appendingPathComponent("usage.db").path }
+
     init() throws {
         directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("sode-\(UUID().uuidString)")

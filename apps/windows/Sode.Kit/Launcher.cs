@@ -148,6 +148,7 @@ public sealed class Launcher
     private readonly IAppCatalog _apps;
     private readonly History _history;
     private readonly Snippets? _snippets;
+    private readonly AppUsage? _appUsage;
     private readonly IClipboard _clipboard;
 
     /// <summary>
@@ -158,11 +159,17 @@ public sealed class Launcher
     /// <param name="snippets">
     /// 開けなかったときは <c>null</c>。スニペットの一覧は、使えないことを示す。
     /// </param>
-    public Launcher(IAppCatalog apps, History history, Snippets? snippets, IClipboard clipboard)
+    /// <param name="appUsage">
+    /// 確定したアプリをここに記録し、よく開くものを上に並べる。開けなかったときは <c>null</c>。
+    /// アプリは、名前だけで並ぶ。
+    /// </param>
+    public Launcher(
+        IAppCatalog apps, History history, Snippets? snippets, AppUsage? appUsage, IClipboard clipboard)
     {
         _apps = apps;
         _history = history;
         _snippets = snippets;
+        _appUsage = appUsage;
         _clipboard = clipboard;
 
         Enter(LauncherMode.Root);
@@ -205,7 +212,7 @@ public sealed class Launcher
     /// 入力を <paramref name="query"/> にして、一覧を絞り直し、先頭を選ぶ。
     /// </summary>
     /// <remarks>
-    /// 最初の状態では、アプリを名前で絞る。入力が空の間はアプリを並べず、キーワードを並べる。
+    /// 最初の状態では、アプリを名前で絞り、よく開くものを上に並べる。入力が空の間はアプリを並べず、キーワードを並べる。
     /// 入力がキーワードそのもののときは、そのキーワードをアプリより上に並べる。
     /// 入力が式のときは、その結果か、結果を出せない理由を、先頭に並べる。
     /// 履歴の一覧では、履歴の検索で絞る。
@@ -307,6 +314,7 @@ public sealed class Launcher
                 return new LauncherOutcome.EnteredMode();
 
             case LauncherRow.App app:
+                RecordOpening(app.Value);
                 return new LauncherOutcome.Finished(new LauncherAction.OpenApp(app.Value));
 
             case LauncherRow.HistoryEntry entry:
@@ -369,7 +377,7 @@ public sealed class Launcher
             keyword => string.Equals(keyword.Word, word, StringComparison.OrdinalIgnoreCase));
 
         var candidates = _apps.Apps;
-        var ranked = SodeCore.RankByName(query, [.. candidates.Select(app => new[] { app.Name })]);
+        var ranked = Rank(candidates, query);
 
         return
         [
@@ -377,6 +385,25 @@ public sealed class Launcher
             .. keywords.Select(keyword => new LauncherRow.Keyword(keyword)),
             .. ranked.Select(position => new LauncherRow.App(candidates[(int)position])),
         ];
+    }
+
+    private ulong[] Rank(IReadOnlyList<InstalledApp> candidates, string query) =>
+        _appUsage is null
+            ? SodeCore.RankByName(query, [.. candidates.Select(app => new[] { app.Name })])
+            : _appUsage.Rank(
+                query, [.. candidates.Select(app => new AppCandidate(app.Id, [app.Name]))], DateTime.UtcNow);
+
+    private void RecordOpening(InstalledApp app)
+    {
+        try
+        {
+            _appUsage?.Record(app.Id, DateTime.UtcNow);
+        }
+        catch (AppUsageException error)
+        {
+            // 並びに効かないだけなので、アプリは開く。
+            Trace.TraceError($"アプリを開いたことを記録できない: {error}");
+        }
     }
 
     private static LauncherRow[] SnippetRows(Snippets snippets, string query)

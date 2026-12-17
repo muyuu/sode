@@ -47,6 +47,8 @@ internal static class Program
 
     private static string SnippetsPath => PathInDataFolder("snippets.db");
 
+    private static string AppUsagePath => PathInDataFolder("usage.db");
+
     private static string SettingsPath => PathInDataFolder("settings.json");
 
     private static string PathInDataFolder(string name) => Path.Combine(
@@ -101,9 +103,11 @@ internal static class Program
             }
         }
 
+        using var appUsage = OpenAppUsage();
+
         using var thumbnailWorker = new SerialWorker("sode thumbnails");
 
-        var launcher = new Launcher(apps, history, snippets, clipboard);
+        var launcher = new Launcher(apps, history, snippets, appUsage, clipboard);
         var window = new LauncherWindow(
             launcher, new AppIcons(), HistoryThumbnails.Create(history, thumbnailWorker),
             (action, previousWindow) => Finish(action, previousWindow, ShowSnippets));
@@ -170,6 +174,25 @@ internal static class Program
         instance.OnShowRequested(() => application.Dispatcher.InvokeAsync(window.ShowLauncher));
 
         application.Run();
+    }
+
+    /// <summary>
+    /// アプリを開いた記録を開く。開けなかったら <c>null</c> を返す。
+    /// </summary>
+    /// <remarks>
+    /// 無くても、アプリは名前で並んで開ける。使う人が困ることは無いので、知らせない。
+    /// </remarks>
+    private static AppUsage? OpenAppUsage()
+    {
+        try
+        {
+            return AppUsage.Open(AppUsagePath);
+        }
+        catch (AppUsageException error)
+        {
+            Trace.TraceError($"アプリを開いた記録を開けない: {error}");
+            return null;
+        }
     }
 
     private static void Finish(LauncherAction action, IntPtr previousWindow, Action showSnippets)

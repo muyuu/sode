@@ -18,26 +18,47 @@ use crate::text::fold_case;
 ///
 /// `query` が空か空白だけのときは、何も返さない。
 pub fn rank_by_name(query: &str, candidates: &[Vec<String>]) -> Vec<usize> {
+    rank_by_name_and_score(
+        query,
+        candidates.iter().map(|names| (names.as_slice(), 0.0)),
+    )
+}
+
+/// [`rank_by_name`] と同じ条件で絞り、名前と点の組 `candidates` での位置を、点の高いものを優先した順に返す。
+///
+/// 点で順番が変わるのは、強さが 1 と 2 のものどうしと、3 のものどうし。
+/// 3 のものは、点が高くても、1 と 2 のものより先に並ばない。
+/// 点が同じものは、[`rank_by_name`] と同じ順に並ぶ。
+pub(crate) fn rank_by_name_and_score<'a>(
+    query: &str,
+    candidates: impl Iterator<Item = (&'a [String], f64)>,
+) -> Vec<usize> {
     let terms: Vec<String> = query.split_whitespace().map(fold_case).collect();
     if terms.is_empty() {
         return Vec::new();
     }
 
-    let mut ranked: Vec<(Strength, usize)> = candidates
-        .iter()
+    let mut ranked: Vec<(Strength, f64, usize)> = candidates
         .enumerate()
-        .filter_map(|(index, names)| {
+        .filter_map(|(index, (names, score))| {
             let strength = names
                 .iter()
                 .filter_map(|name| strength(name, &terms))
                 .min()?;
 
-            Some((strength, index))
+            Some((strength, score, index))
         })
         .collect();
-    ranked.sort();
+    ranked.sort_by(|(a, a_score, _), (b, b_score, _)| {
+        let is_substring = |strength: &Strength| *strength == Strength::Substring;
 
-    ranked.into_iter().map(|(_, index)| index).collect()
+        is_substring(a)
+            .cmp(&is_substring(b))
+            .then(b_score.total_cmp(a_score))
+            .then(a.cmp(b))
+    });
+
+    ranked.into_iter().map(|(_, _, index)| index).collect()
 }
 
 /// 一致の強さ。強いものほど小さい。

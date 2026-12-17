@@ -16,6 +16,8 @@ public struct Application: Equatable, Sendable {
         self.name = name
         self.otherNames = otherNames
     }
+
+    var names: [String] { [name] + otherNames }
 }
 
 /// ランチャーに並べるアプリの出どころ。

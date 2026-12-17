@@ -1,5 +1,6 @@
 import Foundation
 import SodeCore
+import os
 
 /// ランチャーを出してから、何かを確定するか閉じるまでの状態。
 ///
@@ -112,19 +113,25 @@ public final class Launcher {
     private let applications: any ApplicationCatalog
     private let historyPicker: HistoryPicker
     private let snippets: Snippets?
+    private let appUsage: AppUsage?
     private let pasteboard: any Pasteboard
+    private let logger = Logger(subsystem: "io.github.muyuu.sode", category: "launcher")
 
     /// アプリは `applications` から、履歴の項目は `history` から、スニペットは `snippets` から並べる。
     /// 確定した履歴の項目・スニペットの本文・式の結果は `pasteboard` に書く。
     ///
     /// `snippets` は、開けなかったときに `nil` を渡す。スニペットの一覧は、使えないことを示す。
+    ///
+    /// 確定したアプリは `appUsage` に記録し、よく開くものを上に並べる。開けなかったときは `nil` を渡す。
+    /// アプリは、名前だけで並ぶ。
     public init(
         applications: any ApplicationCatalog, history: History, snippets: Snippets?,
-        pasteboard: any Pasteboard
+        appUsage: AppUsage?, pasteboard: any Pasteboard
     ) {
         self.applications = applications
         self.historyPicker = HistoryPicker(history: history, pasteboard: pasteboard)
         self.snippets = snippets
+        self.appUsage = appUsage
         self.pasteboard = pasteboard
 
         enter(.root)
@@ -140,7 +147,7 @@ public final class Launcher {
 
     /// 入力を `query` にして、一覧を絞り直し、先頭を選ぶ。
     ///
-    /// 最初の状態では、アプリを名前で絞る。入力が空の間はアプリを並べず、キーワードを並べる。
+    /// 最初の状態では、アプリを名前で絞り、よく開くものを上に並べる。入力が空の間はアプリを並べず、キーワードを並べる。
     /// 入力がキーワードそのもののときは、そのキーワードをアプリより上に並べる。
     /// 入力が式のときは、その結果か、結果を出せない理由を、先頭に並べる。
     /// 履歴の一覧では、履歴の検索で絞る。
@@ -222,6 +229,7 @@ public final class Launcher {
             return .enteredMode
 
         case .application(let application):
+            recordOpening(application)
             return .finished(.openApplication(application))
 
         case .entry:
@@ -274,11 +282,29 @@ public final class Launcher {
         let keywords = Self.keywords.filter { $0.word.caseInsensitiveCompare(word) == .orderedSame }
 
         let candidates = applications.applications
-        let ranked = rankByName(
-            query: query, candidates: candidates.map { [$0.name] + $0.otherNames })
 
         return calculationRows(for: query) + keywords.map(Row.keyword)
-            + ranked.map { .application(candidates[Int($0)]) }
+            + rank(candidates, by: query).map { .application(candidates[Int($0)]) }
+    }
+
+    private func rank(_ candidates: [Application], by query: String) -> [UInt64] {
+        guard let appUsage else {
+            return rankByName(query: query, candidates: candidates.map(\.names))
+        }
+
+        return appUsage.rank(
+            query: query,
+            candidates: candidates.map { AppCandidate(id: $0.url.path, names: $0.names) },
+            now: Date())
+    }
+
+    private func recordOpening(_ application: Application) {
+        do {
+            try appUsage?.record(id: application.url.path, openedAt: Date())
+        } catch {
+            // 並びに効かないだけなので、アプリは開く。
+            logger.error("アプリを開いたことを記録できない: \(String(describing: error), privacy: .public)")
+        }
     }
 
     private func calculationRows(for query: String) -> [Row] {

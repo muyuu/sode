@@ -47,6 +47,7 @@
 
 - ランチャーで文字を打つと、アプリが名前で絞られて並ぶ。日本語の名前でも、英語の名前でも一致する。大文字と小文字は区別しない。
 - 空白で区切ると、すべての語を含む名前のアプリに絞られる。
+- ランチャーでよく開くアプリと、最近開いたアプリは、上に並ぶ。しばらく開かないと、元の並びに戻る。並びを最初に戻すには、sode を終了して、`~/Library/Application Support/sode/usage.db` を消す。
 - 確定すると、そのアプリが起動する。起動済みなら、前面に出る。
 
 ## アプリを探すフォルダを登録する
@@ -159,7 +160,7 @@ env DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer SODE_CODESIGN_IDENT
 2. `/Applications/Sode.app` をゴミ箱に入れる。
 3. 「システム設定」の「プライバシーとセキュリティ」>「アクセシビリティ」の一覧から、sode を「−」で消す。「一般」>「ログイン項目」に sode があれば、それも消す。
 
-履歴とスニペットは `~/Library/Application Support/sode` に残る。要らなければ、このフォルダもゴミ箱に入れる。設定を消すには、次を実行する。
+履歴・スニペット・アプリを開いた記録は `~/Library/Application Support/sode` に残る。要らなければ、このフォルダもゴミ箱に入れる。設定を消すには、次を実行する。
 
 ```bash
 defaults delete io.github.muyuu.sode

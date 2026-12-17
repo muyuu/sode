@@ -50,7 +50,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let launcher = Launcher(
             applications: applications, history: history, snippets: openSnippets(),
-            pasteboard: NSPasteboard.general)
+            appUsage: openAppUsage(), pasteboard: NSPasteboard.general)
         let launcherPanel = LauncherPanelController(launcher: launcher, history: history) {
             [weak self] action in
             switch action {
@@ -147,6 +147,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         snippetsWindow = window
 
         return snippets
+    }
+
+    /// アプリを開いた記録を開く。開けなかったら `nil` を返す。
+    ///
+    /// 無くても、アプリは名前で並んで開ける。使う人が困ることは無いので、知らせない。
+    private func openAppUsage() -> AppUsage? {
+        do {
+            return try AppUsage.open(path: Self.storagePath(named: "usage.db"))
+        } catch {
+            logger.error("アプリを開いた記録を開けない: \(String(describing: error), privacy: .public)")
+            return nil
+        }
     }
 
     /// アプリを起動する。起動済みなら前面に出す。開けないときは、理由を表示する。
