@@ -79,6 +79,8 @@ public class LauncherTests
             LauncherRow.Keyword keyword => $"keyword:{keyword.Value.Word}",
             LauncherRow.App app => $"app:{app.Value.Name}",
             LauncherRow.HistoryEntry entry => $"entry:{entry.Value.Text}",
+            LauncherRow.CalculationResult result => $"calculation:{result.Value.Value}",
+            LauncherRow.CalculationFailure failure => $"calculationFailure:{failure.Problem}",
             _ => throw new ArgumentOutOfRangeException(nameof(row)),
         };
     }
@@ -89,7 +91,7 @@ public class LauncherTests
     private static readonly LauncherOutcome Nothing = new LauncherOutcome.Nothing();
     private static readonly LauncherOutcome EnteredMode = new LauncherOutcome.EnteredMode();
 
-    private static LauncherOutcome Finished(LauncherAction action) =>
+    private static LauncherOutcome Finished(LauncherAction? action) =>
         new LauncherOutcome.Finished(action);
 
     // 最初の状態
@@ -285,6 +287,97 @@ public class LauncherTests
         Assert.Equal(EnteredMode, fixture.Launcher.Confirm());
 
         Assert.Equal(LauncherMode.History, fixture.Launcher.Mode);
+    }
+
+    // 式の計算
+
+    [Fact]
+    public void 式を打つと_結果が先頭に並び_アプリがその下に並ぶ()
+    {
+        using var fixture = new Fixture(apps: [App("1+1 Math"), App("Notes")]);
+        fixture.Launcher.Open();
+
+        fixture.Launcher.SetQuery("1+1");
+
+        AssertShown(fixture, "calculation:2", "app:1+1 Math");
+        Assert.Equal("calculation:2", fixture.Selected);
+        Assert.Null(fixture.Launcher.EmptyReason);
+    }
+
+    [Fact]
+    public void 数だけの入力や_途中の式では_結果は並ばない()
+    {
+        using var fixture = new Fixture(apps: [App("42 Notes")]);
+        fixture.Launcher.Open();
+
+        fixture.Launcher.SetQuery("42");
+        AssertShown(fixture, "app:42 Notes");
+
+        fixture.Launcher.SetQuery("1 +");
+        AssertShown(fixture);
+        Assert.Equal(LauncherEmptyReason.NoMatch, fixture.Launcher.EmptyReason);
+    }
+
+    [Fact]
+    public void 結果を確定すると_桁区切りの無い数がクリップボードに入り_閉じるだけになる()
+    {
+        using var fixture = new Fixture();
+        fixture.Launcher.Open();
+        fixture.Launcher.SetQuery("1000 * 1.2345");
+
+        Assert.Equal(Finished(null), fixture.Launcher.Confirm());
+
+        Assert.Equal("1234.5", fixture.Clipboard.Text);
+    }
+
+    [Fact]
+    public void 結果をクリップボードに入れられないときは_確定しない()
+    {
+        using var fixture = new Fixture();
+        fixture.Launcher.Open();
+        fixture.Launcher.SetQuery("1+1");
+        fixture.Clipboard.IsBusy = true;
+
+        Assert.Equal(Nothing, fixture.Launcher.Confirm());
+
+        Assert.Equal("calculation:2", fixture.Selected);
+    }
+
+    [Fact]
+    public void _0_で割る式は_結果の代わりに_割れないことが並び_確定できない()
+    {
+        using var fixture = new Fixture();
+        fixture.Launcher.Open();
+
+        fixture.Launcher.SetQuery("1 / 0");
+
+        AssertShown(fixture, "calculationFailure:DivisionByZero");
+        Assert.Null(fixture.Launcher.EmptyReason);
+        Assert.Equal(Nothing, fixture.Launcher.Confirm());
+        Assert.Equal(0, fixture.Clipboard.WriteCount);
+    }
+
+    [Fact]
+    public void 扱える範囲を超える式は_結果の代わりに_超えていることが並ぶ()
+    {
+        using var fixture = new Fixture();
+        fixture.Launcher.Open();
+
+        fixture.Launcher.SetQuery("99999999999999999999 * 99999999999999999999");
+
+        AssertShown(fixture, "calculationFailure:OutOfRange");
+        Assert.Equal(Nothing, fixture.Launcher.Confirm());
+    }
+
+    [Fact]
+    public void 履歴の一覧では_式を計算しない()
+    {
+        using var fixture = new Fixture(history: ["1+1", "a"]);
+        fixture.EnterHistory();
+
+        fixture.Launcher.SetQuery("1+1");
+
+        AssertShown(fixture, "entry:1+1");
     }
 
     // 履歴の一覧

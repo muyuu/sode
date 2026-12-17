@@ -28,7 +28,7 @@ internal sealed class LauncherWindow : Window
     private bool _rendering;
 
     /// <param name="onFinish">
-    /// 確定したものがウインドウを閉じて行うことを伴うときに、ウインドウを閉じた後に呼ばれる。
+    /// 確定したものに、ウインドウを閉じた後に行うことがあるときに、閉じてから呼ばれる。
     /// 2 つ目の引数は、ランチャーを出す前に使われていたウインドウ。無いときは 0。
     /// </param>
     public LauncherWindow(Launcher launcher, AppIcons icons, Action<LauncherAction, IntPtr> onFinish)
@@ -241,7 +241,10 @@ internal sealed class LauncherWindow : Window
             case LauncherOutcome.Finished finished:
                 var previousWindow = _previousWindow;
                 HideLauncher();
-                _onFinish(finished.Action, previousWindow);
+                if (finished.Action is { } action)
+                {
+                    _onFinish(action, previousWindow);
+                }
                 break;
         }
     }
@@ -263,7 +266,7 @@ internal sealed class LauncherWindow : Window
 
             _placeholder.Text = _launcher.Mode switch
             {
-                LauncherMode.Root => "アプリの名前、またはキーワード",
+                LauncherMode.Root => "アプリの名前、キーワード、または式",
                 LauncherMode.History => "履歴を検索（空のときに Backspace で戻る）",
                 _ => "",
             };
@@ -272,6 +275,7 @@ internal sealed class LauncherWindow : Window
 
             if (!ReferenceEquals(_list.ItemsSource, _launcher.Rows))
             {
+                _list.Expression = _launcher.Query;
                 _list.ItemsSource = _launcher.Rows;
             }
             _list.SelectedIndex = _launcher.SelectedIndex ?? -1;
