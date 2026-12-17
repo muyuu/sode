@@ -17,6 +17,10 @@ on:
       - "global.json"
       - ".github/workflows/windows.yml"
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   windows:
     runs-on: windows-latest
