@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Threading;
 using Sode.Kit;
 
@@ -22,7 +23,9 @@ public class SettingsWindowTests
                 appFolders.Add(directory.FullName);
                 appFolders.Add(Path.Combine(directory.FullName, "missing"));
 
-                var window = new SettingsWindow(new HotKeySetting(settings, _ => null), appFolders);
+                var window = new SettingsWindow(
+                    new HotKeySetting(settings, _ => null), appFolders,
+                    new StartupSetting(new FakeStartupRegistration(), @"C:\Sode.exe"));
                 RunMessageLoop(TimeSpan.FromSeconds(2));
 
                 return Texts(window).Count(text => text.Contains("無いか、読めません"));
@@ -34,6 +37,51 @@ public class SettingsWindowTests
         {
             directory.Delete(recursive: true);
         }
+    }
+
+    private sealed class FakeStartupRegistration : IStartupRegistration
+    {
+        public string? Command { get; private set; }
+
+        public byte[]? Approval { get; set; }
+
+        public void Register(string command) => Command = command;
+
+        public void Unregister() => throw new UnauthorizedAccessException("消せない");
+    }
+
+    [Fact]
+    public void サインイン時の起動の表示は_実際の状態に合う()
+    {
+        StaThread.Run(() =>
+        {
+            var registration = new FakeStartupRegistration();
+            var section = new StartupSection(new StartupSetting(registration, @"C:\Sode.exe"));
+            var checkBox = section.Children.OfType<CheckBox>().Single();
+            Assert.False(checkBox.IsChecked);
+
+            Click(checkBox, isChecked: true);
+            Assert.True(checkBox.IsChecked);
+            Assert.NotNull(registration.Command);
+
+            Click(checkBox, isChecked: false);
+            Assert.True(checkBox.IsChecked);
+            Assert.Contains(Texts(section), text => text.Contains("消せない"));
+
+            registration.Approval = [3, 0, 0, 0];
+            section.Refresh();
+            Assert.False(checkBox.IsChecked);
+            Assert.False(checkBox.IsEnabled);
+            Assert.Contains(Texts(section), text => text.Contains("無効になっている"));
+
+            return true;
+        });
+    }
+
+    private static void Click(CheckBox checkBox, bool isChecked)
+    {
+        checkBox.IsChecked = isChecked;
+        checkBox.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
     }
 
     private static void RunMessageLoop(TimeSpan duration)
