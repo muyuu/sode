@@ -112,7 +112,7 @@ public class LauncherTests
         {
             LauncherRow.Keyword keyword => $"keyword:{keyword.Value.Word}",
             LauncherRow.App app => $"app:{app.Value.Name}",
-            LauncherRow.HistoryEntry entry => Describe(entry.Value),
+            LauncherRow.HistoryEntry entry => DescribeEntry(entry.Value),
             LauncherRow.SnippetEntry snippet => $"snippet:{snippet.Value.Name}",
             LauncherRow.OpenSnippetManager => "openSnippetManager",
             LauncherRow.CalculationResult result => $"calculation:{result.Value.Value}",
@@ -121,7 +121,7 @@ public class LauncherTests
         };
     }
 
-    private static string Describe(Entry entry) => entry.Content switch
+    private static string DescribeEntry(Entry entry) => entry.Content switch
     {
         Content.Text text => $"entry:{text.TextValue}",
         Content.Image image => $"image:{image.Width}x{image.Height}",
@@ -129,7 +129,7 @@ public class LauncherTests
         _ => throw new ArgumentOutOfRangeException(nameof(entry)),
     };
 
-    private static string[] Contents(History history) => [.. history.Entries().Select(Describe)];
+    private static string[] Contents(History history) => [.. history.Entries().Select(DescribeEntry)];
 
     private static void AssertShown(Fixture fixture, params string[] expected) =>
         Assert.Equal(expected, fixture.Shown);
