@@ -44,7 +44,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         monitor.start()
         self.monitor = monitor
 
-        let applications = InstalledApplications()
+        let applicationFolders = ApplicationFolders(storage: UserDefaults.standard)
+        let applications = InstalledApplications {
+            InstalledApplications.standardDirectories + applicationFolders.folders
+        }
         // 最初にランチャーを出したときに、もう並べられるようにしておく。
         applications.reload()
 
@@ -79,6 +82,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             content: SettingsView(sections: [
                 HotKeySettingView(hotKeySetting: hotKeySetting, layout: CurrentKeyboardLayout()),
                 LaunchAtLoginView(launchAtLogin: LaunchAtLogin(item: MainAppLoginItem())),
+                ApplicationFoldersView(folders: applicationFolders, applications: applications),
             ]))
 
         NSApp.mainMenu = makeMainMenu()

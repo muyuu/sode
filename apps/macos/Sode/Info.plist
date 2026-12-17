@@ -23,5 +23,16 @@
 	<!-- Dock に出さない。 -->
 	<key>LSUIElement</key>
 	<true/>
+	<!-- 登録されたフォルダを探すときに、macOS がユーザーに許可を尋ねる画面に出る。 -->
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>登録したフォルダの中のアプリを、ランチャーに並べるために使います。</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>登録したフォルダの中のアプリを、ランチャーに並べるために使います。</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>登録したフォルダの中のアプリを、ランチャーに並べるために使います。</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>登録したフォルダの中のアプリを、ランチャーに並べるために使います。</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>登録したフォルダの中のアプリを、ランチャーに並べるために使います。</string>
 </dict>
 </plist>
