@@ -12,6 +12,9 @@
 # apps/windows/build.ps1 が生成する。
 /apps/windows/build/
 
+# apps/windows/publish.ps1 が生成する。
+/apps/windows/publish/
+
 .build/
 
 # .NET のビルドの出力。

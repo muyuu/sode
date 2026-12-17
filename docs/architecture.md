@@ -60,6 +60,7 @@ sode は、OS に依存しないコアと、OS ごとのアプリで構成する
   - 並びは配列。配列を持つ型（ファイルの項目の内容）は、`==` では参照で比べられる。
   - `History` と `Snippets` は、`Dispose` するまで保存先のファイルを開いている。
 - `apps/windows/build.ps1` は、ビルドの前にこのスクリプトを実行する。
+- コアの DLL は、Visual C++ のランタイムを中に含めてビルドする。指定は `.cargo/config.toml` に書く。
 - テストは xUnit で書き、Microsoft.Testing.Platform で実行する。`dotnet test` がそれを使う指定は、リポのルートの `global.json` に書く。`dotnet test` は、実行した場所から上へ `global.json` を探す。
 - コアを変更したら、生成し直す。
 
@@ -483,6 +484,14 @@ sode は、OS に依存しないコアと、OS ごとのアプリで構成する
 ## バージョン
 
 - リポ全体で 1 つ。コアと両方のアプリは、同じコミットからビルドする。
+- 版は `core/Cargo.toml` に書く。タグは、その版に `v` を付けたもの。OS ごとには分けない。
+
+## 配布
+
+- タグを push すると、`.github/workflows/release.yml` が両方のアプリをビルドし、GitHub の Release に載せる。どちらかに失敗したら、Release を作らない。
+- ファイル名に版を入れない。README から、最新の版に同じ URL でリンクするため。
+- macOS: `Sode.app` を zip にする。証明書を使わない署名なので、入れ替えるとアクセシビリティの許可が外れる。Apple シリコン向けだけを作る。
+- Windows: .NET とコアの DLL を含む 1 つの実行ファイルにする。`apps/windows/publish.ps1` が作る。WPF とコアの DLL は、起動時に一時フォルダへ取り出される。x64 向けだけを作る。
 
 ## 確認
 

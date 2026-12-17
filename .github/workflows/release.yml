@@ -1,0 +1,144 @@
+name: Release
+
+# タグを push したときだけ、Release を作る。ほかのときは、配布するファイルを作って確かめるところまで行う。
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - ".github/workflows/release.yml"
+      - ".cargo/**"
+      - "apps/macos/build-app.sh"
+      - "apps/windows/publish.ps1"
+      - "apps/windows/Directory.Build.props"
+      - "apps/windows/Sode/Sode.csproj"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: タグとコアの版が同じことを確かめる
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(cargo pkgid --package sode-core)
+          version=${version##*[#@]}
+
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::タグは $GITHUB_REF_NAME、コアの版は $version。core/Cargo.toml の version と合わせる。"
+            exit 1
+          fi
+
+  macos:
+    needs: version
+    runs-on: macos-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - run: apps/macos/generate-bindings.sh
+
+      - run: apps/macos/build-app.sh
+
+      # zip コマンドと違い、ditto は署名に要る情報を落とさない。
+      - run: ditto -c -k --keepParent apps/macos/build/Sode.app Sode-macos-arm64.zip
+
+      - name: 展開したアプリが起動することを確かめる
+        run: |
+          ditto -x -k Sode-macos-arm64.zip "$RUNNER_TEMP/app"
+          app="$RUNNER_TEMP/app/Sode.app"
+
+          codesign --verify --strict "$app"
+          test "$(lipo -archs "$app/Contents/MacOS/Sode")" = arm64
+
+          "$app/Contents/MacOS/Sode" &
+          sleep 10
+          kill -0 $!
+          test -f "$HOME/Library/Application Support/sode/history.db"
+          kill $!
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos
+          path: Sode-macos-arm64.zip
+          if-no-files-found: error
+
+  windows:
+    needs: version
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - uses: actions/cache@v6
+        with:
+          path: target/tools
+          key: uniffi-bindgen-cs-${{ runner.os }}-${{ hashFiles('apps/windows/generate-bindings.ps1') }}
+
+      - run: powershell -ExecutionPolicy Bypass -File apps\windows\publish.ps1
+
+      - name: 1 つのファイルだけで起動することを確かめる
+        run: |
+          $files = @(Get-ChildItem -Recurse -File apps\windows\publish)
+          if ($files.Count -ne 1) {
+            throw "Sode.exe のほかにもファイルがある: $($files.Name -join ', ')"
+          }
+
+          # このランナーには Visual C++ のランタイムが入っているので、起動するだけでは気付けない。
+          $dll = [IO.File]::ReadAllBytes("$PWD\apps\windows\Sode.Core\Generated\sode_core.dll")
+          if ([Text.Encoding]::ASCII.GetString($dll) -match 'VCRUNTIME140') {
+            throw 'コアの DLL が、Visual C++ のランタイムを別に要求する'
+          }
+
+          $exe = Copy-Item $files[0] "$env:RUNNER_TEMP\Sode-windows-x64.exe" -PassThru
+          "{0}: {1:N0} MB、版 {2}" -f $exe.Name, ($exe.Length / 1MB), $exe.VersionInfo.ProductVersion
+
+          $process = Start-Process $exe -PassThru
+          Start-Sleep 20
+          if ($process.HasExited) {
+            throw "起動してすぐに終了した（終了コード $($process.ExitCode)）"
+          }
+          if (-not (Test-Path "$env:LOCALAPPDATA\sode\history.db")) {
+            throw '起動したが、履歴のファイルができていない'
+          }
+          Stop-Process $process
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: ${{ runner.temp }}/Sode-windows-x64.exe
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [macos, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          merge-multiple: true
+
+      - run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes \
+            --notes "入れ方は [README](https://github.com/$GITHUB_REPOSITORY#readme) にある。" \
+            Sode-macos-arm64.zip Sode-windows-x64.exe
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
