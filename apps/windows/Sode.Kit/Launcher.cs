@@ -13,6 +13,9 @@ public enum LauncherMode
 
     /// <summary>クリップボード履歴の一覧。</summary>
     History,
+
+    /// <summary>スニペットの一覧。</summary>
+    Snippets,
 }
 
 /// <summary>
@@ -25,6 +28,9 @@ public enum LauncherEmptyReason
 
     /// <summary>入力に一致するものが無い。</summary>
     NoMatch,
+
+    /// <summary>今のモードで選ぶものの保存先を、開けなかった。</summary>
+    Unavailable,
 }
 
 /// <summary>
@@ -57,6 +63,13 @@ public abstract record LauncherRow
 
     public sealed record HistoryEntry(Entry Value) : LauncherRow;
 
+    public sealed record SnippetEntry(Snippet Value) : LauncherRow;
+
+    /// <summary>
+    /// スニペットの管理を開く。スニペットが 1 つも無いときに、スニペットの代わりに並ぶ。
+    /// </summary>
+    public sealed record OpenSnippetManager : LauncherRow;
+
     /// <summary>入力を式として計算した結果。</summary>
     public sealed record CalculationResult(Calculation Value) : LauncherRow;
 
@@ -76,6 +89,9 @@ public abstract record LauncherAction
 
     /// <summary>クリップボードの内容を、使っていたアプリに貼り付ける。</summary>
     public sealed record PasteClipboard : LauncherAction;
+
+    /// <summary>スニペットの管理を開く。</summary>
+    public sealed record OpenSnippetManager : LauncherAction;
 }
 
 /// <summary>
@@ -111,20 +127,26 @@ public sealed class Launcher
     /// 最初の状態で使えるキーワード。
     /// </summary>
     public static IReadOnlyList<LauncherKeyword> Keywords { get; } =
-        [new("cb", LauncherMode.History)];
+        [new("cb", LauncherMode.History), new("sp", LauncherMode.Snippets)];
 
     private readonly IAppCatalog _apps;
     private readonly History _history;
+    private readonly Snippets? _snippets;
     private readonly IClipboard _clipboard;
 
     /// <summary>
-    /// アプリは <paramref name="apps"/> から、履歴の項目は <paramref name="history"/> から並べる。
-    /// 確定した履歴の項目と式の結果は <paramref name="clipboard"/> に書く。
+    /// アプリは <paramref name="apps"/> から、履歴の項目は <paramref name="history"/> から、
+    /// スニペットは <paramref name="snippets"/> から並べる。
+    /// 確定した履歴の項目・スニペットの本文・式の結果は <paramref name="clipboard"/> に書く。
     /// </summary>
-    public Launcher(IAppCatalog apps, History history, IClipboard clipboard)
+    /// <param name="snippets">
+    /// 開けなかったときは <c>null</c>。スニペットの一覧は、使えないことを示す。
+    /// </param>
+    public Launcher(IAppCatalog apps, History history, Snippets? snippets, IClipboard clipboard)
     {
         _apps = apps;
         _history = history;
+        _snippets = snippets;
         _clipboard = clipboard;
 
         Enter(LauncherMode.Root);
@@ -165,6 +187,8 @@ public sealed class Launcher
     /// 入力がキーワードそのもののときは、そのキーワードをアプリより上に並べる。
     /// 入力が式のときは、その結果か、結果を出せない理由を、先頭に並べる。
     /// 履歴の一覧では、履歴の検索で絞る。
+    /// スニペットの一覧では、そのときのスニペットを、名前と本文の検索で絞る。
+    /// スニペットが 1 つも無いときは、入力によらず、管理を開く行だけを並べる。
     /// </remarks>
     public void SetQuery(string query)
     {
@@ -183,6 +207,16 @@ public sealed class Launcher
                     Rows.Count > 0 ? null
                     : _history.Entries().Length == 0 ? LauncherEmptyReason.NoItems
                     : LauncherEmptyReason.NoMatch;
+                break;
+
+            case LauncherMode.Snippets when _snippets is null:
+                Rows = [];
+                EmptyReason = LauncherEmptyReason.Unavailable;
+                break;
+
+            case LauncherMode.Snippets:
+                Rows = SnippetRows(_snippets, query);
+                EmptyReason = Rows.Count == 0 ? LauncherEmptyReason.NoMatch : null;
                 break;
         }
 
@@ -227,6 +261,7 @@ public sealed class Launcher
     /// </summary>
     /// <remarks>
     /// 履歴の項目は、返す前にクリップボードに入り、履歴の先頭に移っている。
+    /// スニペットは、返す前に、本文がクリップボードに入っている。履歴には入らない。
     /// 式の結果は、返す前に、桁区切りの無い数でクリップボードに入っている。
     /// 結果を出せない式の行は確定できず、<see cref="LauncherOutcome.Nothing"/> を返す。
     /// クリップボードに入れられなかったときは、何も変えずに <see cref="LauncherOutcome.Nothing"/> を返す。
@@ -250,6 +285,14 @@ public sealed class Launcher
 
             case LauncherRow.HistoryEntry entry:
                 return Paste(entry.Value.Text);
+
+            case LauncherRow.SnippetEntry snippet:
+                return _clipboard.TrySetText(snippet.Value.Body, excludedFromHistory: true)
+                    ? new LauncherOutcome.Finished(new LauncherAction.PasteClipboard())
+                    : new LauncherOutcome.Nothing();
+
+            case LauncherRow.OpenSnippetManager:
+                return new LauncherOutcome.Finished(new LauncherAction.OpenSnippetManager());
 
             case LauncherRow.CalculationResult result:
                 return _clipboard.TrySetText(result.Value.Value)
@@ -308,6 +351,17 @@ public sealed class Launcher
             .. keywords.Select(keyword => new LauncherRow.Keyword(keyword)),
             .. ranked.Select(position => new LauncherRow.App(candidates[(int)position])),
         ];
+    }
+
+    private static LauncherRow[] SnippetRows(Snippets snippets, string query)
+    {
+        var matched = snippets.Search(query);
+        if (matched.Length == 0 && snippets.All().Length == 0)
+        {
+            return [new LauncherRow.OpenSnippetManager()];
+        }
+
+        return [.. matched.Select(snippet => new LauncherRow.SnippetEntry(snippet))];
     }
 
     private static LauncherRow[] CalculationRows(string query)

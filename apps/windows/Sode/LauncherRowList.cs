@@ -46,6 +46,7 @@ internal sealed class LauncherRowList : ListBox
     {
         LauncherMode.Root => "",
         LauncherMode.History => "クリップボード履歴",
+        LauncherMode.Snippets => "スニペット",
         _ => throw new ArgumentOutOfRangeException(nameof(mode)),
     };
 
@@ -66,6 +67,9 @@ internal sealed class LauncherRowList : ListBox
         LauncherRow.Keyword keyword => PresentKeyword(keyword.Value),
         LauncherRow.App app => PresentApp(app.Value),
         LauncherRow.HistoryEntry entry => PresentEntry(EntrySummary.Of(entry.Value.Text)),
+        LauncherRow.SnippetEntry snippet => PresentSnippet(snippet.Value),
+        LauncherRow.OpenSnippetManager => PresentNamed(
+            "スニペットはまだありません", Line("スニペットの管理を開いて、追加する")),
         LauncherRow.CalculationResult result => PresentCalculation(ResultText(result.Value)),
         LauncherRow.CalculationFailure failure => PresentCalculation(FailureText(failure.Problem)),
         _ => throw new ArgumentOutOfRangeException(nameof(row)),
@@ -107,6 +111,25 @@ internal sealed class LauncherRowList : ListBox
         DockPanel.SetDock(icon, Dock.Left);
         panel.Children.Add(icon);
         panel.Children.Add(Line(app.Name));
+
+        return panel;
+    }
+
+    private static UIElement PresentSnippet(Snippet snippet) =>
+        PresentNamed(snippet.Name, PresentEntry(EntrySummary.Of(snippet.Body)));
+
+    private static UIElement PresentNamed(string name, UIElement detail)
+    {
+        var nameLine = Line(name);
+        nameLine.FontWeight = FontWeights.SemiBold;
+        nameLine.Margin = new Thickness(0, 0, 12, 0);
+        // 長い名前が、本文の先頭を押し出さないようにする。
+        nameLine.MaxWidth = 250;
+
+        var panel = new DockPanel();
+        DockPanel.SetDock(nameLine, Dock.Left);
+        panel.Children.Add(nameLine);
+        panel.Children.Add(detail);
 
         return panel;
     }

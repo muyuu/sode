@@ -268,6 +268,7 @@ internal sealed class LauncherWindow : Window
             {
                 LauncherMode.Root => "アプリの名前、キーワード、または式",
                 LauncherMode.History => "履歴を検索（空のときに Backspace で戻る）",
+                LauncherMode.Snippets => "スニペットを検索（空のときに Backspace で戻る）",
                 _ => "",
             };
             _placeholder.Visibility =
@@ -291,6 +292,9 @@ internal sealed class LauncherWindow : Window
                 (LauncherMode.History, LauncherEmptyReason.NoItems) =>
                     "履歴はまだありません\nテキストをコピーすると、ここに並びます",
                 (LauncherMode.History, _) => "一致する項目はありません",
+                (LauncherMode.Snippets, LauncherEmptyReason.Unavailable) =>
+                    "スニペットを開けませんでした\n通知領域のアイコンの「スニペット…」を選ぶと、理由が出ます",
+                (LauncherMode.Snippets, _) => "一致するスニペットはありません",
                 _ => "",
             };
         }

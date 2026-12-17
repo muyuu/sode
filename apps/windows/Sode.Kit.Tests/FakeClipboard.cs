@@ -22,14 +22,14 @@ internal sealed class FakeClipboard : IClipboard
     public uint? ReadUInt32(string format) =>
         _values.TryGetValue(format, out var value) ? value : null;
 
-    public bool TrySetText(string text)
+    public bool TrySetText(string text, bool excludedFromHistory = false)
     {
         if (IsBusy)
         {
             return false;
         }
 
-        Copy(text);
+        Copy(text, excludedFromHistory ? [ClipboardCapture.ExclusionFormat] : []);
         WriteCount++;
         return true;
     }
