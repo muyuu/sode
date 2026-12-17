@@ -101,14 +101,25 @@ internal static class Program
             }
         }
 
+        using var thumbnailWorker = new SerialWorker("sode thumbnails");
+
         var launcher = new Launcher(apps, history, snippets, clipboard);
         var window = new LauncherWindow(
-            launcher, new AppIcons(),
+            launcher, new AppIcons(), HistoryThumbnails.Create(history, thumbnailWorker),
             (action, previousWindow) => Finish(action, previousWindow, ShowSnippets));
+
+        // 終わるときは、変換を待っているコピーを入れ終えてから、履歴を閉じる。
+        using var recorder = new HistoryRecorder(history, ImageConversion.ToPng);
 
         using var messages = new MessageWindow();
         messages.HotKeyPressed += window.Toggle;
-        messages.ClipboardChanged += () => Record(clipboard, history);
+        messages.ClipboardChanged += () =>
+        {
+            if (ClipboardCapture.ContentToRecord(clipboard) is { } content)
+            {
+                recorder.Record(content, DateTime.UtcNow);
+            }
+        };
 
         var hotKey = new HotKeySetting(settings, messages.RegisterHotKey);
 
@@ -145,7 +156,7 @@ internal static class Program
         catch (Win32Exception error)
         {
             Trace.TraceError($"クリップボードを監視できない: {error}");
-            tray.Notify("クリップボードを監視できないため、コピーしたテキストが履歴に入りません。");
+            tray.Notify("クリップボードを監視できないため、コピーしたものが履歴に入りません。");
         }
 
         // 効かなくても、ランチャーは通知領域のアイコンから出せるので、常駐は続ける。
@@ -159,23 +170,6 @@ internal static class Program
         instance.OnShowRequested(() => application.Dispatcher.InvokeAsync(window.ShowLauncher));
 
         application.Run();
-    }
-
-    private static void Record(SystemClipboard clipboard, History history)
-    {
-        if (ClipboardCapture.TextToRecord(clipboard) is not { } text)
-        {
-            return;
-        }
-
-        try
-        {
-            history.Add(text, DateTime.UtcNow);
-        }
-        catch (HistoryException error)
-        {
-            Trace.TraceError($"履歴に追加できない: {error}");
-        }
     }
 
     private static void Finish(LauncherAction action, IntPtr previousWindow, Action showSnippets)

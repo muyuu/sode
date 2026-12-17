@@ -21,6 +21,25 @@ public interface IClipboard
     string? Text { get; }
 
     /// <summary>
+    /// 今の内容の画像を、PNG か BMP のファイルの内容にしたもの。画像を含まないときは <c>null</c>。
+    /// </summary>
+    /// <remarks>
+    /// コピー元が PNG を付けていれば、それを変えずに返す。
+    /// 読むたびにデータの全体を受け取るので、画像が要るときにだけ読む。
+    /// </remarks>
+    byte[]? ImageData { get; }
+
+    /// <summary>
+    /// 今の内容のファイルのパス。コピーされたときの並び順。ファイルを含まないときは空。
+    /// </summary>
+    IReadOnlyList<string> FilePaths { get; }
+
+    /// <summary>
+    /// 今の内容に付いている、リンクのアドレス。無いときは <c>null</c>。
+    /// </summary>
+    string? LinkAddress { get; }
+
+    /// <summary>
     /// <paramref name="format"/> の形式のデータを、32 ビットの符号なし整数として読む。
     /// その形式が無いとき、4 バイトに満たないときは <c>null</c>。
     /// </summary>
@@ -33,4 +52,18 @@ public interface IClipboard
     /// <c>true</c> にすると、履歴に残さない印（<see cref="ClipboardCapture.ExclusionFormat"/>）を付ける。
     /// </param>
     bool TrySetText(string text, bool excludedFromHistory = false);
+
+    /// <summary>
+    /// 内容を、<paramref name="png"/> の画像だけに置き換える。置き換えられなかったら <c>false</c>。
+    /// </summary>
+    /// <remarks>
+    /// 置き換えた内容の <see cref="ImageData"/> は、<paramref name="png"/> と同じになる。
+    /// </remarks>
+    bool TrySetImage(byte[] png);
+
+    /// <summary>
+    /// 内容を、<paramref name="paths"/> のファイルのコピーに置き換える。置き換えられなかったら <c>false</c>。
+    /// ファイルがあるかは確かめない。
+    /// </summary>
+    bool TrySetFiles(IReadOnlyList<string> paths);
 }

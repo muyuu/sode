@@ -13,7 +13,7 @@ namespace Sode.Kit;
 /// <param name="LineCount">テキストの行数。末尾の空白と改行は数えない。</param>
 public readonly record struct EntrySummary(string Line, int LineCount)
 {
-    private const int LengthLimit = 300;
+    internal const int LengthLimit = 300;
 
     public static EntrySummary Of(string text) => new(LineOf(text), LineCountOf(text));
 

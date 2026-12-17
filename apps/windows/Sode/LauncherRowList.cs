@@ -20,11 +20,34 @@ internal sealed class LauncherRowList : ListBox
     /// <summary>Segoe MDL2 Assets の、電卓の絵。</summary>
     private const string CalculatorGlyph = "\uE8EF";
 
-    private readonly AppIcons _icons;
+    /// <summary>Segoe MDL2 Assets の、写真の絵。</summary>
+    private const string PictureGlyph = "\uE8B9";
 
-    public LauncherRowList(AppIcons icons)
+    /// <summary>Segoe MDL2 Assets の、書類の絵。</summary>
+    private const string DocumentGlyph = "\uE8A5";
+
+    /// <summary>Segoe MDL2 Assets の、重なった書類の絵。</summary>
+    private const string DocumentsGlyph = "\uE8C8";
+
+    private readonly AppIcons _icons;
+    private readonly ImageThumbnails<ImageSource> _thumbnails;
+
+    /// <summary>見た目を作ってある、画像の項目の行。並びの順とは限らない。</summary>
+    private readonly List<ImageRow> _imageRows = [];
+
+    private sealed record ImageRow(ulong Id, DependencyObject Container, Action<ImageSource> Show);
+
+    public LauncherRowList(AppIcons icons, ImageThumbnails<ImageSource> thumbnails)
     {
         _icons = icons;
+        _thumbnails = thumbnails;
+        _thumbnails.Loaded += (id, thumbnail) =>
+        {
+            foreach (var row in _imageRows.Where(row => row.Id == id))
+            {
+                row.Show(thumbnail);
+            }
+        };
 
         BorderThickness = new Thickness(0);
         HorizontalContentAlignment = HorizontalAlignment.Stretch;
@@ -56,17 +79,35 @@ internal sealed class LauncherRowList : ListBox
 
         if (element is ListBoxItem container && item is LauncherRow row)
         {
-            container.Content = Present(row);
+            container.Content = Present(row, container);
             container.Padding = new Thickness(12, 6, 12, 6);
             container.Focusable = false;
         }
     }
 
-    private UIElement Present(LauncherRow row) => row switch
+    protected override void ClearContainerForItemOverride(DependencyObject element, object item)
+    {
+        base.ClearContainerForItemOverride(element, item);
+
+        if (_imageRows.RemoveAll(row => row.Container == element) > 0)
+        {
+            LoadThumbnails();
+        }
+    }
+
+    private void LoadThumbnails() => _thumbnails.Load([.. _imageRows.Select(row => row.Id)]);
+
+    private UIElement Present(LauncherRow row, ListBoxItem container) => row switch
     {
         LauncherRow.Keyword keyword => PresentKeyword(keyword.Value),
         LauncherRow.App app => PresentApp(app.Value),
-        LauncherRow.HistoryEntry entry => PresentEntry(EntrySummary.Of(entry.Value.Text)),
+        LauncherRow.HistoryEntry entry => entry.Value.Content switch
+        {
+            Content.Text text => PresentText(EntrySummary.Of(text.TextValue)),
+            Content.Image image => PresentImage(entry.Value.Id, image, container),
+            Content.Files files => PresentFiles(FilesSummary.Of(files.Paths)),
+            _ => throw new ArgumentOutOfRangeException(nameof(row)),
+        },
         LauncherRow.SnippetEntry snippet => PresentSnippet(snippet.Value),
         LauncherRow.OpenSnippetManager => PresentNamed(
             "スニペットはまだありません", Line("スニペットの管理を開いて、追加する")),
@@ -116,7 +157,7 @@ internal sealed class LauncherRowList : ListBox
     }
 
     private static UIElement PresentSnippet(Snippet snippet) =>
-        PresentNamed(snippet.Name, PresentEntry(EntrySummary.Of(snippet.Body)));
+        PresentNamed(snippet.Name, PresentText(EntrySummary.Of(snippet.Body)));
 
     private static UIElement PresentNamed(string name, UIElement detail)
     {
@@ -134,44 +175,101 @@ internal sealed class LauncherRowList : ListBox
         return panel;
     }
 
-    private static UIElement PresentEntry(EntrySummary summary)
+    private static UIElement PresentText(EntrySummary summary)
     {
-        var panel = new DockPanel();
-
-        if (summary.LineCount > 1)
-        {
-            var lineCount = new TextBlock
-            {
-                Text = $"{summary.LineCount} 行",
-                Foreground = QuietText,
-                Margin = new Thickness(8, 0, 0, 0),
-                VerticalAlignment = VerticalAlignment.Center,
-            };
-            DockPanel.SetDock(lineCount, Dock.Right);
-            panel.Children.Add(lineCount);
-        }
-
         var line = Line(summary.Line.Length > 0 ? summary.Line : "（空白だけ）");
         if (summary.Line.Length == 0)
         {
             line.Foreground = QuietText;
+        }
+
+        var panel = new DockPanel();
+        if (summary.LineCount > 1)
+        {
+            panel.Children.Add(Count($"{summary.LineCount} 行"));
         }
         panel.Children.Add(line);
 
         return panel;
     }
 
-    private UIElement PresentCalculation(TextBlock result)
+    private static UIElement PresentFiles(FilesSummary summary)
     {
-        var icon = new TextBlock
+        var icon = Glyph(summary.Count > 1 ? DocumentsGlyph : DocumentGlyph);
+        DockPanel.SetDock(icon, Dock.Left);
+
+        var panel = new DockPanel();
+        panel.Children.Add(icon);
+        if (summary.Count > 1)
         {
-            Text = CalculatorGlyph,
-            FontFamily = new FontFamily("Segoe MDL2 Assets"),
-            FontSize = 18,
-            Width = 24,
-            Margin = new Thickness(0, 0, 8, 0),
+            panel.Children.Add(Count($"{summary.Count} 件"));
+        }
+        panel.Children.Add(Line(summary.Line));
+
+        return panel;
+    }
+
+    private UIElement PresentImage(ulong id, Content.Image content, ListBoxItem container)
+    {
+        var placeholder = Glyph(PictureGlyph);
+        placeholder.Margin = new Thickness(0);
+        placeholder.Foreground = QuietText;
+        placeholder.TextAlignment = TextAlignment.Center;
+        placeholder.HorizontalAlignment = HorizontalAlignment.Center;
+
+        // 画像に書かれた解像度によらず、ピクセル数から大きさを決める。
+        var scale = Math.Min(
+            1, Math.Min(
+                (double)HistoryThumbnails.FrameWidth / content.Width,
+                (double)HistoryThumbnails.FrameHeight / content.Height));
+        var picture = new Image
+        {
+            Width = Math.Max(1, content.Width * scale),
+            Height = Math.Max(1, content.Height * scale),
+            Stretch = Stretch.Fill,
+            HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
         };
+        RenderOptions.SetBitmapScalingMode(picture, BitmapScalingMode.HighQuality);
+
+        void Show(ImageSource thumbnail)
+        {
+            picture.Source = thumbnail;
+            placeholder.Visibility = Visibility.Collapsed;
+        }
+
+        if (_thumbnails.Find(id) is { } loaded)
+        {
+            Show(loaded);
+        }
+        _imageRows.Add(new ImageRow(id, container, Show));
+        LoadThumbnails();
+
+        var layers = new Grid();
+        layers.Children.Add(placeholder);
+        layers.Children.Add(picture);
+
+        // 白い画像や透明な画像でも、どこまでが画像の場所かが分かるようにする。
+        var frame = new Border
+        {
+            Width = HistoryThumbnails.FrameWidth,
+            Height = HistoryThumbnails.FrameHeight,
+            Background = BadgeBackground,
+            Margin = new Thickness(0, 0, 10, 0),
+            Child = layers,
+        };
+        DockPanel.SetDock(frame, Dock.Left);
+
+        var panel = new DockPanel();
+        panel.Children.Add(frame);
+        panel.Children.Add(Line($"{content.Width}×{content.Height}"));
+
+        return panel;
+    }
+
+    private UIElement PresentCalculation(TextBlock result)
+    {
+        var icon = Glyph(CalculatorGlyph);
 
         result.Margin = new Thickness(8, 0, 0, 0);
         result.VerticalAlignment = VerticalAlignment.Center;
@@ -203,6 +301,31 @@ internal sealed class LauncherRowList : ListBox
         },
         Foreground = QuietText,
     };
+
+    private static TextBlock Glyph(string glyph) => new()
+    {
+        Text = glyph,
+        FontFamily = new FontFamily("Segoe MDL2 Assets"),
+        FontSize = 18,
+        Width = 24,
+        Margin = new Thickness(0, 0, 8, 0),
+        VerticalAlignment = VerticalAlignment.Center,
+    };
+
+    /// <summary>行の右端に添える数。</summary>
+    private static TextBlock Count(string text)
+    {
+        var count = new TextBlock
+        {
+            Text = text,
+            Foreground = QuietText,
+            Margin = new Thickness(8, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        DockPanel.SetDock(count, Dock.Right);
+
+        return count;
+    }
 
     private static TextBlock Line(string text) => new()
     {

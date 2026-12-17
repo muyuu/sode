@@ -95,6 +95,22 @@ public abstract record LauncherAction
 }
 
 /// <summary>
+/// 選ばれている履歴の項目を確定できない理由。
+/// </summary>
+public abstract record LauncherConfirmationFailure
+{
+    private LauncherConfirmationFailure() { }
+
+    /// <summary>コピーされたファイルが、もう無い。</summary>
+    /// <param name="Missing">無いもののパス。1 つ以上ある。</param>
+    /// <param name="Total">項目のファイルの数。</param>
+    public sealed record FilesNotFound(IReadOnlyList<string> Missing, int Total) : LauncherConfirmationFailure;
+
+    /// <summary>画像のデータを、保存先から読めない。</summary>
+    public sealed record ImageUnreadable : LauncherConfirmationFailure;
+}
+
+/// <summary>
 /// 確定の結果、呼び出し側が続けて行うこと。
 /// </summary>
 public abstract record LauncherOutcome
@@ -169,6 +185,12 @@ public sealed class Launcher
     public LauncherEmptyReason? EmptyReason { get; private set; }
 
     /// <summary>
+    /// 最後の <see cref="Confirm"/> で、選ばれている履歴の項目を確定できなかった理由。
+    /// 選択か入力を変えるか、<see cref="Open"/> を呼ぶと <c>null</c> に戻る。
+    /// </summary>
+    public LauncherConfirmationFailure? ConfirmationFailure { get; private set; }
+
+    /// <summary>
     /// 最初の状態にして、入力を空にする。アプリの探し直しも始める。
     /// </summary>
     public void Open()
@@ -193,6 +215,7 @@ public sealed class Launcher
     public void SetQuery(string query)
     {
         Query = query;
+        ConfirmationFailure = null;
 
         switch (Mode)
         {
@@ -253,6 +276,7 @@ public sealed class Launcher
         if (index >= 0 && index < Rows.Count)
         {
             SelectedIndex = index;
+            ConfirmationFailure = null;
         }
     }
 
@@ -260,7 +284,9 @@ public sealed class Launcher
     /// 選ばれている行を確定する。行が無いときは、何もせずに <see cref="LauncherOutcome.Nothing"/> を返す。
     /// </summary>
     /// <remarks>
-    /// 履歴の項目は、返す前にクリップボードに入り、履歴の先頭に移っている。
+    /// 履歴の項目は、返す前に、コピーしたときと同じ種類の内容でクリップボードに入り、履歴の先頭に移っている。
+    /// ファイルが 1 つでも無いときと、画像のデータを読めないときは、何も変えずに
+    /// <see cref="LauncherOutcome.Nothing"/> を返し、理由が <see cref="ConfirmationFailure"/> に入る。
     /// スニペットは、返す前に、本文がクリップボードに入っている。履歴には入らない。
     /// 式の結果は、返す前に、桁区切りの無い数でクリップボードに入っている。
     /// 結果を出せない式の行は確定できず、<see cref="LauncherOutcome.Nothing"/> を返す。
@@ -284,7 +310,7 @@ public sealed class Launcher
                 return new LauncherOutcome.Finished(new LauncherAction.OpenApp(app.Value));
 
             case LauncherRow.HistoryEntry entry:
-                return Paste(entry.Value.Text);
+                return Paste(entry.Value);
 
             case LauncherRow.SnippetEntry snippet:
                 return _clipboard.TrySetText(snippet.Value.Body, excludedFromHistory: true)
@@ -384,18 +410,59 @@ public sealed class Launcher
         }
     }
 
-    private LauncherOutcome Paste(string text)
+    private LauncherOutcome Paste(Entry entry)
     {
-        if (!_clipboard.TrySetText(text))
+        switch (entry.Content)
+        {
+            case Content.Text text:
+                return Paste(
+                    _clipboard.TrySetText(text.TextValue), at => _history.Add(text.TextValue, at));
+
+            case Content.Image:
+                byte[] png;
+                try
+                {
+                    png = _history.ImageData(entry.Id);
+                }
+                catch (HistoryException error)
+                {
+                    Trace.TraceError($"画像を読めない: {error}");
+                    ConfirmationFailure = new LauncherConfirmationFailure.ImageUnreadable();
+                    return new LauncherOutcome.Nothing();
+                }
+
+                return Paste(_clipboard.TrySetImage(png), at => _history.AddImage(png, at));
+
+            case Content.Files files:
+                var missing = files.Paths.Where(IsMissing).ToList();
+                if (missing.Count > 0)
+                {
+                    ConfirmationFailure =
+                        new LauncherConfirmationFailure.FilesNotFound(missing, files.Paths.Length);
+                    return new LauncherOutcome.Nothing();
+                }
+
+                return Paste(_clipboard.TrySetFiles(files.Paths), at => _history.AddFiles(files.Paths, at));
+
+            default:
+                throw new InvalidOperationException($"知らない内容: {entry.Content}");
+        }
+    }
+
+    /// <param name="written">項目の内容を、クリップボードに書けたか。</param>
+    /// <param name="moveToFront">渡した時刻にコピーされたものとして、項目を履歴の先頭に移す。</param>
+    private static LauncherOutcome Paste(bool written, Action<DateTime> moveToFront)
+    {
+        if (!written)
         {
             return new LauncherOutcome.Nothing();
         }
 
         // クリップボードの監視が気付くのを待つと、すぐに開き直した一覧が古い並びのままになる。
-        // 監視が後から同じテキストを入れても、先頭にあるものを先頭に移すだけで、並びは変わらない。
+        // 監視が後から同じ内容を入れても、先頭にあるものを先頭に移すだけで、並びは変わらない。
         try
         {
-            _history.Add(text, DateTime.UtcNow);
+            moveToFront(DateTime.UtcNow);
         }
         catch (HistoryException error)
         {
@@ -403,5 +470,24 @@ public sealed class Launcher
         }
 
         return new LauncherOutcome.Finished(new LauncherAction.PasteClipboard());
+    }
+
+    // 確かめられないだけのとき（読む権限が無い、ネットワークにつながらない）は、無いとは言わない。
+    // リンクは、リンク先ではなくリンクがあるかを見る。
+    private static bool IsMissing(string path)
+    {
+        try
+        {
+            File.GetAttributes(path);
+            return false;
+        }
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return true;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 }

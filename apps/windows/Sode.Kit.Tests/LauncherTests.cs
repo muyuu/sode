@@ -90,6 +90,17 @@ public class LauncherTests
             Launcher.Confirm();
         }
 
+        /// <summary>
+        /// 履歴の保存先と一緒に消えるフォルダの中の、<paramref name="name"/> のパス。ファイルは作らない。
+        /// </summary>
+        public string PathOf(string name) => Path.Combine(_store.Directory, name);
+
+        public string CreateFile(string name)
+        {
+            File.WriteAllText(PathOf(name), "");
+            return PathOf(name);
+        }
+
         public void Dispose()
         {
             Snippets.Dispose();
@@ -101,7 +112,7 @@ public class LauncherTests
         {
             LauncherRow.Keyword keyword => $"keyword:{keyword.Value.Word}",
             LauncherRow.App app => $"app:{app.Value.Name}",
-            LauncherRow.HistoryEntry entry => $"entry:{entry.Value.Text}",
+            LauncherRow.HistoryEntry entry => Describe(entry.Value),
             LauncherRow.SnippetEntry snippet => $"snippet:{snippet.Value.Name}",
             LauncherRow.OpenSnippetManager => "openSnippetManager",
             LauncherRow.CalculationResult result => $"calculation:{result.Value.Value}",
@@ -109,6 +120,16 @@ public class LauncherTests
             _ => throw new ArgumentOutOfRangeException(nameof(row)),
         };
     }
+
+    private static string Describe(Entry entry) => entry.Content switch
+    {
+        Content.Text text => $"entry:{text.TextValue}",
+        Content.Image image => $"image:{image.Width}x{image.Height}",
+        Content.Files files => $"files:{string.Join(",", files.Paths)}",
+        _ => throw new ArgumentOutOfRangeException(nameof(entry)),
+    };
+
+    private static string[] Contents(History history) => [.. history.Entries().Select(Describe)];
 
     private static void AssertShown(Fixture fixture, params string[] expected) =>
         Assert.Equal(expected, fixture.Shown);
@@ -434,7 +455,7 @@ public class LauncherTests
 
         Assert.Equal("a", fixture.Clipboard.Text);
         Assert.Equal(
-            new[] { "a", "c", "b" }, fixture.History.Entries().Select(entry => entry.Text).ToArray());
+            new[] { "entry:a", "entry:c", "entry:b" }, Contents(fixture.History));
     }
 
     [Fact]
@@ -449,7 +470,7 @@ public class LauncherTests
 
         Assert.Null(fixture.Clipboard.Text);
         Assert.Equal(
-            new[] { "b", "a" }, fixture.History.Entries().Select(entry => entry.Text).ToArray());
+            new[] { "entry:b", "entry:a" }, Contents(fixture.History));
         Assert.Equal("entry:a", fixture.Selected);
     }
 
@@ -478,6 +499,136 @@ public class LauncherTests
 
         AssertShown(fixture);
         Assert.Equal(LauncherEmptyReason.NoMatch, fixture.Launcher.EmptyReason);
+    }
+
+    // 履歴の画像とファイル
+
+    [Fact]
+    public void 画像を確定すると_同じデータの画像がクリップボードに入り_先頭に移る()
+    {
+        using var fixture = new Fixture();
+        var png = TestImages.Png(3, 2);
+        fixture.History.AddImage(png, DateTime.UnixEpoch);
+        fixture.History.Add("a", DateTime.UnixEpoch.AddSeconds(1));
+        fixture.EnterHistory();
+        AssertShown(fixture, "entry:a", "image:3x2");
+        fixture.Launcher.SelectNext();
+
+        Assert.Equal(Finished(new LauncherAction.PasteClipboard()), fixture.Launcher.Confirm());
+
+        Assert.Equal(png, fixture.Clipboard.ImageData);
+        Assert.Equal(new[] { "image:3x2", "entry:a" }, Contents(fixture.History));
+    }
+
+    [Fact]
+    public void ファイルを確定すると_ファイルとしてクリップボードに入り_先頭に移る()
+    {
+        using var fixture = new Fixture();
+        Directory.CreateDirectory(fixture.PathOf("folder"));
+        string[] paths = [fixture.CreateFile("メモ #1.txt"), fixture.PathOf("folder")];
+        fixture.History.AddFiles(paths, DateTime.UnixEpoch);
+        fixture.History.Add("a", DateTime.UnixEpoch.AddSeconds(1));
+        fixture.EnterHistory();
+        fixture.Launcher.SelectNext();
+
+        Assert.Equal(Finished(new LauncherAction.PasteClipboard()), fixture.Launcher.Confirm());
+
+        Assert.Equal(paths, fixture.Clipboard.FilePaths);
+        Assert.Equal(new[] { $"files:{string.Join(",", paths)}", "entry:a" }, Contents(fixture.History));
+    }
+
+    [Fact]
+    public void 確定で書いた画像とファイルを監視がもう一度入れても_項目は増えず_並びも変わらない()
+    {
+        using var fixture = new Fixture();
+        fixture.History.AddImage(TestImages.Png(3, 2), DateTime.UnixEpoch);
+        fixture.History.AddFiles([fixture.CreateFile("a.txt")], DateTime.UnixEpoch.AddSeconds(1));
+        var ids = fixture.History.Entries().Select(entry => entry.Id).ToArray();
+
+        void ConfirmSecondAndRecord()
+        {
+            fixture.EnterHistory();
+            fixture.Launcher.SelectNext();
+            fixture.Launcher.Confirm();
+
+            using var recorder = new HistoryRecorder(fixture.History, image => image);
+            recorder.Record(
+                Assert.IsAssignableFrom<CopiedContent>(ClipboardCapture.ContentToRecord(fixture.Clipboard)),
+                DateTime.UtcNow);
+        }
+
+        ConfirmSecondAndRecord();
+        Assert.Equal(
+            new[] { ids[1], ids[0] }, fixture.History.Entries().Select(entry => entry.Id).ToArray());
+
+        ConfirmSecondAndRecord();
+        Assert.Equal(ids, fixture.History.Entries().Select(entry => entry.Id).ToArray());
+    }
+
+    [Fact]
+    public void 無いファイルがあるときは_一部だけでも確定せず_理由が分かり_何も変わらない()
+    {
+        using var fixture = new Fixture();
+        string[] paths =
+        [
+            fixture.CreateFile("a.txt"), fixture.PathOf("b.txt"), fixture.PathOf(@"nothing\c.txt"),
+        ];
+        fixture.History.AddFiles(paths, DateTime.UnixEpoch);
+        fixture.History.Add("a", DateTime.UnixEpoch.AddSeconds(1));
+        var before = Contents(fixture.History);
+        fixture.EnterHistory();
+        fixture.Launcher.SelectNext();
+
+        Assert.Equal(Nothing, fixture.Launcher.Confirm());
+
+        var failure = Assert.IsType<LauncherConfirmationFailure.FilesNotFound>(
+            fixture.Launcher.ConfirmationFailure);
+        Assert.Equal(paths[1..], failure.Missing);
+        Assert.Equal(3, failure.Total);
+        Assert.Equal(0, fixture.Clipboard.WriteCount);
+        Assert.Equal(before, Contents(fixture.History));
+        Assert.Equal(LauncherMode.History, fixture.Launcher.Mode);
+    }
+
+    [Fact]
+    public void 画像のデータを読めないときは_確定せず_理由が分かる()
+    {
+        using var fixture = new Fixture();
+        fixture.History.AddImage(TestImages.Png(3, 2), DateTime.UnixEpoch);
+        fixture.EnterHistory();
+
+        fixture.History.Clear();
+
+        Assert.Equal(Nothing, fixture.Launcher.Confirm());
+        Assert.IsType<LauncherConfirmationFailure.ImageUnreadable>(fixture.Launcher.ConfirmationFailure);
+        Assert.Equal(0, fixture.Clipboard.WriteCount);
+    }
+
+    [Fact]
+    public void 確定できない理由は_選択か入力を変えるか_出し直すと消える()
+    {
+        using var fixture = new Fixture();
+        fixture.History.Add("a", DateTime.UnixEpoch);
+        fixture.History.AddFiles([fixture.PathOf("nothing.txt")], DateTime.UnixEpoch.AddSeconds(1));
+
+        void FailToConfirm()
+        {
+            fixture.EnterHistory();
+            fixture.Launcher.Confirm();
+            Assert.NotNull(fixture.Launcher.ConfirmationFailure);
+        }
+
+        FailToConfirm();
+        fixture.Launcher.SelectNext();
+        Assert.Null(fixture.Launcher.ConfirmationFailure);
+
+        FailToConfirm();
+        fixture.Launcher.SetQuery("a");
+        Assert.Null(fixture.Launcher.ConfirmationFailure);
+
+        FailToConfirm();
+        fixture.Launcher.Open();
+        Assert.Null(fixture.Launcher.ConfirmationFailure);
     }
 
     // スニペットの一覧
@@ -537,8 +688,8 @@ public class LauncherTests
 
         fixture.Launcher.Confirm();
 
-        Assert.Null(ClipboardCapture.TextToRecord(fixture.Clipboard));
-        Assert.Equal("h", Assert.Single(fixture.History.Entries()).Text);
+        Assert.Null(ClipboardCapture.ContentToRecord(fixture.Clipboard));
+        Assert.Equal(new[] { "entry:h" }, Contents(fixture.History));
     }
 
     [Fact]
@@ -548,12 +699,12 @@ public class LauncherTests
 
         fixture.EnterHistory();
         fixture.Launcher.Confirm();
-        Assert.Equal("h", ClipboardCapture.TextToRecord(fixture.Clipboard));
+        Assert.Equal(new CopiedContent.Text("h"), ClipboardCapture.ContentToRecord(fixture.Clipboard));
 
         fixture.Launcher.Open();
         fixture.Launcher.SetQuery("1+1");
         fixture.Launcher.Confirm();
-        Assert.Equal("2", ClipboardCapture.TextToRecord(fixture.Clipboard));
+        Assert.Equal(new CopiedContent.Text("2"), ClipboardCapture.ContentToRecord(fixture.Clipboard));
     }
 
     [Fact]
