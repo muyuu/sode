@@ -16,6 +16,10 @@ on:
       - "Cargo.lock"
       - ".github/workflows/macos.yml"
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   macos:
     runs-on: macos-latest
