@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
 use std::time::SystemTime;
 
+use crate::{AppCandidate, AppUsageError, app_usage};
 use crate::{Entry, EntryId, HistoryError, history};
 use crate::{Snippet, SnippetError, SnippetId, snippets};
 
@@ -248,6 +249,73 @@ impl Snippets {
     }
 }
 
+/// ランチャーからアプリを開いた記録。
+///
+/// 内容は保存先のファイルに書かれ、同じパスで開き直すと元のまま戻る。
+/// 変更する操作が失敗したときは、記録も保存先も変わらない。
+///
+/// どのスレッドからでも呼べる。操作は 1 つずつ順に行われる。
+#[derive(uniffi::Object)]
+pub struct AppUsage {
+    inner: Mutex<app_usage::AppUsage>,
+}
+
+#[uniffi::export]
+impl AppUsage {
+    /// `path` に保存する記録を開く。
+    ///
+    /// `path` にファイルが無いときは、途中のディレクトリも含めて作り、記録は空になる。
+    /// 履歴やスニペットの保存先とは別のファイルにする。
+    ///
+    /// 保存先を開けない・読めないときは `AppUsageError::StorageUnavailable`、
+    /// 内容が壊れているとき、この記録の保存先でないときは
+    /// `AppUsageError::StorageCorrupted` を返す。どちらの場合も保存先には手を加えない。
+    #[uniffi::constructor]
+    pub fn open(path: String) -> Result<Self, AppUsageError> {
+        let inner = app_usage::AppUsage::open(PathBuf::from(path))?;
+
+        Ok(Self {
+            inner: Mutex::new(inner),
+        })
+    }
+
+    /// `id` のアプリを `opened_at` に開いたことを記録する。
+    ///
+    /// `id` は、開き直しても同じアプリを指す値にする。大文字と小文字は区別する。
+    ///
+    /// 保存先に書けないときは `AppUsageError::StorageUnavailable` を返す。
+    pub fn record(&self, id: &str, opened_at: SystemTime) -> Result<(), AppUsageError> {
+        self.lock().record(id, opened_at)
+    }
+
+    /// `candidates` のうち `query` に一致するものの位置を、よく開くものを優先した順に返す。
+    ///
+    /// 一致の条件と強さは `rank_by_name` と同じ。並べ方は次のとおり。
+    ///
+    /// 1. 名前か、名前の中の語の先頭に一致したものを、途中に一致しただけのものより先に並べる。
+    /// 2. その中では、`now` までによく開いたものと、最近開いたものを先に並べる。
+    ///    長く開いていないものは、開いたことのないものと同じに扱う。
+    /// 3. 残りは、`rank_by_name` と同じ順に並べる。
+    ///
+    /// `query` が空か空白だけのときは、何も返さない。
+    pub fn rank(&self, query: &str, candidates: Vec<AppCandidate>, now: SystemTime) -> Vec<u64> {
+        self.lock()
+            .rank(query, &candidates, now)
+            .into_iter()
+            .map(|index| index as u64)
+            .collect()
+    }
+}
+
+impl AppUsage {
+    fn lock(&self) -> MutexGuard<'_, app_usage::AppUsage> {
+        // 操作の途中でパニックした記録は、保存先と食い違っているかもしれないので使わない。
+        self.inner
+            .lock()
+            .expect("アプリを開いた記録の操作が途中でパニックしている")
+    }
+}
+
 /// `candidates` のうち `query` に一致するものの位置を、一致の強い順に返す。
 ///
 /// 候補 1 つは、同じものを指す名前の並び（表示される名前と英語の名前など）。
@@ -396,6 +464,21 @@ mod tests {
         snippets.remove(b.id).unwrap();
         assert_eq!(snippets.all(), [c]);
         assert_eq!(snippets.remove(b.id), Err(SnippetError::SnippetNotFound));
+    }
+
+    #[test]
+    fn 開いた記録に_アプリを開いたことを入れて_よく開く順に並べられる() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("usage.db");
+        let usage = AppUsage::open(path.to_str().unwrap().to_string()).unwrap();
+        let candidates = ["Notes", "Notion", "Mail"].map(|name| AppCandidate {
+            id: format!("/Applications/{name}.app"),
+            names: vec![name.to_string()],
+        });
+
+        usage.record("/Applications/Notion.app", at(1)).unwrap();
+
+        assert_eq!(usage.rank("no", candidates.to_vec(), at(2)), [1, 0]);
     }
 
     #[test]
