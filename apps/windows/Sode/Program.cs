@@ -42,11 +42,14 @@ internal static class Program
         return 0;
     }
 
-    private static string HistoryPath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "sode", "history.db");
+    private static string HistoryPath => PathInDataFolder("history.db");
 
-    private static string SettingsPath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "sode", "settings.json");
+    private static string SnippetsPath => PathInDataFolder("snippets.db");
+
+    private static string SettingsPath => PathInDataFolder("settings.json");
+
+    private static string PathInDataFolder(string name) => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "sode", name);
 
     private static void Run(SingleInstance instance, History history)
     {
@@ -80,7 +83,46 @@ internal static class Program
         var hotKey = new HotKeySetting(settings, messages.RegisterHotKey);
         var settingsWindow = new SettingsWindow(hotKey, appFolders);
 
-        using var tray = new TrayIcon(window.ShowLauncher, settingsWindow.ShowSettings, application.Shutdown)
+        // スニペットを開けなくても、履歴は使える。開けない理由は、スニペットを使おうとしたときに伝える。
+        SnippetException? snippetsFailure = null;
+        Snippets? openedSnippets = null;
+        try
+        {
+            openedSnippets = Snippets.Open(SnippetsPath);
+        }
+        catch (SnippetException error)
+        {
+            Trace.TraceError($"スニペットを開けない: {error}");
+            snippetsFailure = error;
+        }
+        using var snippets = openedSnippets;
+        var snippetsWindow = snippets is null ? null : new SnippetManagerWindow(new SnippetManager(snippets));
+
+        void ShowSnippets()
+        {
+            if (snippetsWindow is not null)
+            {
+                snippetsWindow.ShowInFront();
+            }
+            else if (snippetsFailure is not null)
+            {
+                ShowCannotOpenSnippets(SnippetsPath, snippetsFailure);
+            }
+        }
+
+        void Quit()
+        {
+            // 保存できない書きかけのスニペットを、黙って捨てない。
+            if (snippetsWindow is not null && !snippetsWindow.FinishEditing())
+            {
+                snippetsWindow.ShowInFront();
+                return;
+            }
+
+            application.Shutdown();
+        }
+
+        using var tray = new TrayIcon(window.ShowLauncher, ShowSnippets, settingsWindow.ShowInFront, Quit)
         {
             HotKeyText = KeyboardLayout.Describe(hotKey.HotKey),
         };
@@ -184,10 +226,8 @@ internal static class Program
     {
         var reason = error switch
         {
-            HistoryException.StorageCorrupted corrupted =>
-                $"ファイルの内容が壊れているか、この版の sode では扱えない形式です。\n{corrupted.message}",
-            HistoryException.StorageUnavailable unavailable =>
-                $"ファイルを開けないか、読めません。\n{unavailable.message}",
+            HistoryException.StorageCorrupted corrupted => CorruptedText(corrupted.message),
+            HistoryException.StorageUnavailable unavailable => UnavailableText(unavailable.message),
             _ => error.ToString(),
         };
 
@@ -195,4 +235,24 @@ internal static class Program
             $"{path}\n\n{reason}", "履歴を開けないため、sode を終了します", MessageBoxButton.OK,
             MessageBoxImage.Error);
     }
+
+    private static void ShowCannotOpenSnippets(string path, SnippetException error)
+    {
+        var reason = error switch
+        {
+            SnippetException.StorageCorrupted corrupted => CorruptedText(corrupted.message),
+            SnippetException.StorageUnavailable unavailable => UnavailableText(unavailable.message),
+            _ => error.ToString(),
+        };
+
+        MessageBox.Show(
+            $"{path}\n\n{reason}\n\nファイルを直してから、sode を起動し直してください。履歴は、このまま使えます。",
+            "スニペットを開けませんでした", MessageBoxButton.OK, MessageBoxImage.Warning);
+    }
+
+    private static string CorruptedText(string message) =>
+        $"ファイルの内容が壊れているか、この版の sode では扱えない形式です。\n{message}";
+
+    private static string UnavailableText(string message) =>
+        $"ファイルを開けないか、読めません。\n{message}";
 }
