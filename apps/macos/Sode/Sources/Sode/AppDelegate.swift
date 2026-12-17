@@ -76,7 +76,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         settingsWindow = ResidentWindow(
             title: "sode の設定",
-            content: SettingsView(hotKeySetting: hotKeySetting, layout: CurrentKeyboardLayout()))
+            content: SettingsView(sections: [
+                HotKeySettingView(hotKeySetting: hotKeySetting, layout: CurrentKeyboardLayout()),
+                LaunchAtLoginView(launchAtLogin: LaunchAtLogin(item: MainAppLoginItem())),
+            ]))
 
         NSApp.mainMenu = makeMainMenu()
         statusItem = makeStatusItem()
