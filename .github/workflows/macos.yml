@@ -1,12 +1,13 @@
 name: macOS
 
 on:
+  workflow_dispatch:
   push:
     branches: [main]
     paths-ignore: ["**.md", "docs/**"]
 
   # コアのインターフェイスを変えて Swift 側が壊れたことは、macOS でしか分からない。
-  # macOS のランナーは割高なので、PR では macOS アプリに関わる変更のときだけ実行する。
+  # macOS の CI は時間がかかるので、PR では macOS アプリに関わる変更のときだけ実行する。
   pull_request:
     paths:
       - "core/**"
