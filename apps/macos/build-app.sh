@@ -1,6 +1,10 @@
 #!/bin/sh
 # macOS アプリをビルドし、apps/macos/build/Sode.app にまとめる。
 # 先に generate-bindings.sh でバインディングを生成しておく。
+#
+# 環境変数
+#   SODE_CODESIGN_IDENTITY  署名に使う、キーチェーンの証明書の名前。
+#                           同じ証明書で署名した版どうしは、アクセシビリティの許可を引き継ぐ。
 
 set -eu
 
@@ -26,8 +30,8 @@ cp "$package/Info.plist" "$app/Contents/Info.plist"
 plutil -replace CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
 plutil -replace CFBundleVersion -string "$version" "$app/Contents/Info.plist"
 
-# Apple シリコンの Mac は、署名の無いコードを実行しない。配布用の署名ではなく、
-# ビルドした Mac で動かすための署名を付ける。
-codesign --force --sign - "$app"
+# Apple シリコンの Mac は、署名の無いコードを実行しない。証明書の指定が無いときは、
+# ビルドした Mac で動かすための、証明書を使わない署名を付ける。
+codesign --force --sign "${SODE_CODESIGN_IDENTITY:--}" "$app"
 
 echo "$app"
