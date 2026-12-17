@@ -61,7 +61,7 @@ public class LauncherWindowTests
                 make: id => ImageConversion.Thumbnail(History.ImageData(id), 144, 72),
                 runInBackground: (make, finish) => _loading.Enqueue(() => finish(make())));
             _window = new LauncherWindow(
-                new Launcher(new NoApps(), History, null, new NoClipboard()), new AppIcons(), thumbnails,
+                new Launcher(new NoApps(), History, null, null, new NoClipboard()), new AppIcons(), thumbnails,
                 (_, _) => { });
 
             _window.ShowLauncher();

@@ -34,6 +34,8 @@ public class LauncherTests
 
         public Snippets Snippets { get; }
 
+        public AppUsage AppUsage { get; }
+
         public Launcher Launcher { get; }
 
         /// <summary>
@@ -42,7 +44,8 @@ public class LauncherTests
         /// </summary>
         public Fixture(
             InstalledApp[]? apps = null, string[]? history = null,
-            (string Name, string Body)[]? snippets = null, bool snippetsUnavailable = false)
+            (string Name, string Body)[]? snippets = null, bool snippetsUnavailable = false,
+            bool appUsageUnavailable = false)
         {
             Snippets = Snippets.Open(_store.SnippetsPath);
             foreach (var (name, body) in snippets ?? [])
@@ -57,9 +60,12 @@ public class LauncherTests
                 History.Add(texts[i], DateTime.UnixEpoch.AddSeconds(i));
             }
 
+            AppUsage = AppUsage.Open(_store.AppUsagePath);
+
             Catalog.Apps = apps ?? [];
             Launcher = new Launcher(
-                Catalog, History, snippetsUnavailable ? null : Snippets, Clipboard);
+                Catalog, History, snippetsUnavailable ? null : Snippets,
+                appUsageUnavailable ? null : AppUsage, Clipboard);
         }
 
         /// <summary>
@@ -103,6 +109,7 @@ public class LauncherTests
 
         public void Dispose()
         {
+            AppUsage.Dispose();
             Snippets.Dispose();
             History.Dispose();
             _store.Dispose();
@@ -278,6 +285,55 @@ public class LauncherTests
 
         Assert.Equal(Finished(new LauncherAction.OpenApp(notes)), fixture.Launcher.Confirm());
         Assert.Equal(0, fixture.Clipboard.WriteCount);
+    }
+
+    [Fact]
+    public void 開いたアプリは_次から上に並ぶ()
+    {
+        using var fixture = new Fixture(
+            apps: [App("Console"), App("Visual Studio Code"), App("Xcode")]);
+        fixture.Launcher.Open();
+        fixture.Launcher.SetQuery("co");
+        AssertShown(fixture, "app:Console", "app:Visual Studio Code", "app:Xcode");
+
+        fixture.Launcher.SelectNext();
+        fixture.Launcher.Confirm();
+        fixture.Launcher.Open();
+        fixture.Launcher.SetQuery("co");
+
+        AssertShown(fixture, "app:Visual Studio Code", "app:Console", "app:Xcode");
+        Assert.Equal("app:Visual Studio Code", fixture.Selected);
+    }
+
+    [Fact]
+    public void 選んだだけで確定しなければ_並びは変わらない()
+    {
+        using var fixture = new Fixture(apps: [App("Notes"), App("Notion")]);
+        fixture.Launcher.Open();
+        fixture.Launcher.SetQuery("no");
+        fixture.Launcher.SelectNext();
+
+        fixture.Launcher.Open();
+        fixture.Launcher.SetQuery("no");
+
+        AssertShown(fixture, "app:Notes", "app:Notion");
+    }
+
+    [Fact]
+    public void 開いた記録を使えないときも_アプリは名前で並び_開ける()
+    {
+        var notes = App("Notes");
+        using var fixture = new Fixture(
+            apps: [App("Keynote"), notes], appUsageUnavailable: true);
+
+        for (var i = 0; i < 2; i++)
+        {
+            fixture.Launcher.Open();
+            fixture.Launcher.SetQuery("no");
+
+            AssertShown(fixture, "app:Notes", "app:Keynote");
+            Assert.Equal(Finished(new LauncherAction.OpenApp(notes)), fixture.Launcher.Confirm());
+        }
     }
 
     // キーワード
