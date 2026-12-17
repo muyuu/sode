@@ -139,11 +139,20 @@ public class AppFolderScanTests
         using var folder = new Folder();
         folder.Touch(@"sub\tool.exe");
         // 上の階層を指すリンク。たどると、同じところを回り続ける。
-        MakeJunction(Path.Combine(folder.Root, "sub", "loop"), folder.Root);
+        var link = Path.Combine(folder.Root, "sub", "loop");
+        MakeJunction(link, folder.Root);
 
-        var apps = Scan(new AppFolder(folder.Root, true));
+        try
+        {
+            var apps = Scan(new AppFolder(folder.Root, true));
 
-        Assert.Equal(new[] { "tool" }, Names(apps));
+            Assert.Equal(new[] { "tool" }, Names(apps));
+        }
+        finally
+        {
+            // ジャンクションの残ったフォルダは、中身ごとの削除に失敗する。
+            Directory.Delete(link);
+        }
     }
 
     [Fact]
