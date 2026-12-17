@@ -29,14 +29,17 @@ private final class Fixture {
     let catalog = FakeCatalog()
     let history: History
     let snippets: Snippets
+    let appUsage: AppUsage
     let pasteboard = FakePasteboard()
     let launcher: Launcher
 
     /// `texts` を先頭から順に追加した履歴で作る。後ろのものほど新しい。
     /// `snippets` は、名前と本文の組。`hasSnippets` が `false` なら、スニペットを開けなかったことにする。
+    /// `hasAppUsage` が `false` なら、アプリを開いた記録を開けなかったことにする。
     init(
         apps: [Application] = [], history texts: [String] = [],
-        snippets namesAndBodies: KeyValuePairs<String, String> = [:], hasSnippets: Bool = true
+        snippets namesAndBodies: KeyValuePairs<String, String> = [:], hasSnippets: Bool = true,
+        hasAppUsage: Bool = true
     ) throws {
         directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("sode-\(UUID().uuidString)")
@@ -52,10 +55,12 @@ private final class Fixture {
             _ = try snippets.add(name: name, body: body)
         }
 
+        appUsage = try AppUsage.open(path: directory.appendingPathComponent("usage.db").path)
+
         catalog.applications = apps
         launcher = Launcher(
             applications: catalog, history: history, snippets: hasSnippets ? snippets : nil,
-            pasteboard: pasteboard)
+            appUsage: hasAppUsage ? appUsage : nil, pasteboard: pasteboard)
     }
 
     deinit {
@@ -224,6 +229,49 @@ private final class Fixture {
 
     #expect(fixture.launcher.confirm() == .finished(.openApplication(notes)))
     #expect(fixture.pasteboard.changeCount == 0)
+}
+
+@MainActor
+@Test func 開いたアプリは_次から上に並ぶ() throws {
+    let fixture = try Fixture(apps: [app("Console"), app("Visual Studio Code"), app("Xcode")])
+    fixture.launcher.open()
+    fixture.launcher.setQuery("co")
+    #expect(fixture.shown == ["app:Console", "app:Visual Studio Code", "app:Xcode"])
+
+    fixture.launcher.selectNext()
+    _ = fixture.launcher.confirm()
+    fixture.launcher.open()
+    fixture.launcher.setQuery("co")
+
+    #expect(fixture.shown == ["app:Visual Studio Code", "app:Console", "app:Xcode"])
+    #expect(fixture.selected == "app:Visual Studio Code")
+}
+
+@MainActor
+@Test func 選んだだけで確定しなければ_並びは変わらない() throws {
+    let fixture = try Fixture(apps: [app("Notes"), app("Notion")])
+    fixture.launcher.open()
+    fixture.launcher.setQuery("no")
+    fixture.launcher.selectNext()
+
+    fixture.launcher.open()
+    fixture.launcher.setQuery("no")
+
+    #expect(fixture.shown == ["app:Notes", "app:Notion"])
+}
+
+@MainActor
+@Test func 開いた記録を使えないときも_アプリは名前で並び_開ける() throws {
+    let notes = app("Notes", "Memo")
+    let fixture = try Fixture(apps: [app("Emacs"), notes], hasAppUsage: false)
+
+    for _ in 0..<2 {
+        fixture.launcher.open()
+        fixture.launcher.setQuery("m")
+
+        #expect(fixture.shown == ["app:Notes", "app:Emacs"])
+        #expect(fixture.launcher.confirm() == .finished(.openApplication(notes)))
+    }
 }
 
 // MARK: キーワード
