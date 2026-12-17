@@ -170,7 +170,7 @@ private final class Fixture {
 
     fixture.picker.selectNext()
     fixture.picker.selectPrevious()
-    let confirmed = fixture.picker.confirm()
+    let confirmed = try fixture.picker.confirm()
 
     #expect(confirmed == nil)
     #expect(fixture.pasteboard.changeCount == 0)
@@ -183,7 +183,7 @@ private final class Fixture {
     fixture.picker.open()
     fixture.picker.selectNext()
 
-    let confirmed = fixture.picker.confirm()
+    let confirmed = try fixture.picker.confirm()
 
     #expect(confirmed?.text == "b\nc")
     #expect(fixture.pasteboard.plainText == "b\nc")
@@ -196,7 +196,7 @@ private final class Fixture {
     fixture.picker.open()
     fixture.picker.select(at: 2)
 
-    _ = fixture.picker.confirm()
+    _ = try fixture.picker.confirm()
 
     let entries = fixture.history.entries()
     #expect(entries.map(\.text) == ["a", "c", "b"])
@@ -206,14 +206,16 @@ private final class Fixture {
 @MainActor
 @Test func 確定で書いた内容を監視がもう一度入れても_履歴の並びは変わらない() throws {
     let fixture = try Fixture(["a", "b", "c"])
-    let monitor = ClipboardMonitor(pasteboard: fixture.pasteboard) { [history = fixture.history] in
-        try? history.add(text: $0, copiedAt: Date())
+    let recorder = HistoryRecorder(history: fixture.history)
+    let monitor = ClipboardMonitor(pasteboard: fixture.pasteboard) {
+        recorder.record($0, copiedAt: Date())
     }
     fixture.picker.open()
     fixture.picker.select(at: 2)
 
-    _ = fixture.picker.confirm()
+    _ = try fixture.picker.confirm()
     monitor.poll()
+    recorder.waitUntilRecorded()
 
     #expect(fixture.history.entries().map(\.text) == ["a", "c", "b"])
 }
@@ -225,7 +227,7 @@ private final class Fixture {
     fixture.picker.setQuery("apple")
     fixture.picker.selectNext()
 
-    let confirmed = fixture.picker.confirm()
+    let confirmed = try fixture.picker.confirm()
 
     #expect(confirmed?.text == "apple pie")
     #expect(fixture.history.entries().map(\.text) == ["apple pie", "pineapple", "banana"])

@@ -379,6 +379,59 @@ private final class Fixture {
 }
 
 @MainActor
+@Test func 画像の項目を確定すると_画像がクリップボードに入り_貼り付けることになる() throws {
+    let fixture = try Fixture()
+    let png = testImage(.png, width: 3, height: 2)
+    try fixture.history.addImage(png: png, copiedAt: Date())
+    fixture.enterHistory()
+
+    #expect(fixture.launcher.confirm() == .finished(.pasteClipboard))
+
+    #expect(fixture.pasteboard.imageData == png)
+    #expect(fixture.launcher.confirmationFailure == nil)
+}
+
+@MainActor
+@Test func 無いファイルの項目を確定すると_貼り付けず_無いことが分かる() throws {
+    let fixture = try Fixture()
+    let path = "/nonexistent-\(UUID().uuidString)/a.txt"
+    try fixture.history.addFiles(paths: [path], copiedAt: Date())
+    fixture.enterHistory()
+    #expect(fixture.launcher.confirmationFailure == nil)
+
+    #expect(fixture.launcher.confirm() == .nothing)
+
+    #expect(fixture.launcher.confirmationFailure == .filesNotFound(missing: [path], total: 1))
+    #expect(fixture.launcher.mode == .history)
+    #expect(fixture.pasteboard.changeCount == 0)
+}
+
+@MainActor
+@Test func 無いことの知らせは_選択や入力を変えるか_出し直すと消える() throws {
+    let fixture = try Fixture(history: ["a"])
+    let path = "/nonexistent-\(UUID().uuidString)/a.txt"
+    try fixture.history.addFiles(paths: [path], copiedAt: Date())
+
+    func failToConfirm() {
+        fixture.enterHistory()
+        _ = fixture.launcher.confirm()
+        #expect(fixture.launcher.confirmationFailure != nil)
+    }
+
+    failToConfirm()
+    fixture.launcher.selectNext()
+    #expect(fixture.launcher.confirmationFailure == nil)
+
+    failToConfirm()
+    fixture.launcher.setQuery("a")
+    #expect(fixture.launcher.confirmationFailure == nil)
+
+    failToConfirm()
+    fixture.launcher.open()
+    #expect(fixture.launcher.confirmationFailure == nil)
+}
+
+@MainActor
 @Test func 履歴の一覧は_履歴が空のとき_空であることが分かる() throws {
     let fixture = try Fixture()
     fixture.enterHistory()

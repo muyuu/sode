@@ -1,22 +1,38 @@
 import Foundation
 
-/// クリップボードを見張り、履歴に入れるべきテキストがコピーされたら知らせる。
+/// コピーされた内容のうち、履歴に入れるもの。
+public enum CopiedContent: Equatable, Sendable {
+    case text(String)
+
+    /// 画像のデータ。形式は、コピー元が付けたもの。
+    case image(Data)
+
+    /// ファイルのパス。コピーされたときの並び順で、1 つ以上ある。
+    case files([String])
+}
+
+/// クリップボードを見張り、履歴に入れるべき内容がコピーされたら知らせる。
 @MainActor
 public final class ClipboardMonitor {
     private let pasteboard: any Pasteboard
-    private let onCopy: (String) -> Void
+    private let onCopy: (CopiedContent) -> Void
 
     private var lastChangeCount: Int
     private var timer: Timer?
 
     /// `pasteboard` を見張る監視を作る。`start()` を呼ぶまでは何も知らせない。
     ///
-    /// `onCopy` は、テキストがコピーされるたびに、そのテキストを渡してメインスレッドで呼ばれる。
+    /// `onCopy` は、コピーされるたびに、その内容を渡してメインスレッドで呼ばれる。
+    /// 1 回のコピーに複数の種類の内容があるときは、次の順で最初に当てはまるものだけを渡す。
+    /// - ファイル。画像ファイルのコピーも、画像ではなくファイルになる。
+    /// - テキスト。ただし、画像に添えられた、画像のアドレスだけのテキストは除く。
+    /// - 画像
+    ///
     /// 次のコピーでは呼ばれない。
-    /// - テキストを含まないコピー、ファイルのコピー
+    /// - どの内容も含まないコピー
     /// - コピー元が「履歴に残さない」印を付けたコピー
     /// - 作る前から `pasteboard` にあった内容
-    public init(pasteboard: any Pasteboard, onCopy: @escaping (String) -> Void) {
+    public init(pasteboard: any Pasteboard, onCopy: @escaping (CopiedContent) -> Void) {
         self.pasteboard = pasteboard
         self.onCopy = onCopy
 
@@ -52,9 +68,41 @@ public final class ClipboardMonitor {
 
         let types = pasteboard.typeIdentifiers
         guard !types.contains(where: Self.excludedTypes.contains) else { return }
-        guard let text = pasteboard.plainText else { return }
+        guard let content = content(of: types) else { return }
 
-        onCopy(text)
+        onCopy(content)
+    }
+
+    private func content(of types: [String]) -> CopiedContent? {
+        // Finder は、ファイルのコピーにファイル名のテキストやアイコンの画像を添える。
+        // パスを読めなくても、それらをコピーされたものとして扱わない。
+        if types.contains("public.file-url") {
+            let paths = pasteboard.filePaths
+            return paths.isEmpty ? nil : .files(paths)
+        }
+
+        let text = pasteboard.plainText.flatMap { $0.isEmpty ? nil : $0 }
+        if let text, !isAddressOfContent(text) {
+            return .text(text)
+        }
+
+        return pasteboard.imageData.map(CopiedContent.image) ?? text.map(CopiedContent.text)
+    }
+
+    /// `text` が、コピーされたもののアドレスを書いただけのものか。
+    ///
+    /// Safari は、画像のコピーに、画像のアドレスをリンクとテキストの両方で添える。
+    private func isAddressOfContent(_ text: String) -> Bool {
+        guard let url = pasteboard.url else { return false }
+
+        return Self.readableAddress(text) == Self.readableAddress(url)
+    }
+
+    /// 同じアドレスでも、テキストのほうは、エンコードされた文字を読める形に直してあることがある。
+    private static func readableAddress(_ address: String) -> String {
+        let encoded = URL(string: address)?.absoluteString ?? address
+
+        return encoded.removingPercentEncoding ?? encoded
     }
 
     private static let excludedTypes: Set<String> = [
@@ -70,8 +118,5 @@ public final class ClipboardMonitor {
         "de.petermaurer.TransientPasteboardType",
         "com.typeit4me.clipping",
         "Pasteboard generator type",
-
-        // Finder は、ファイルのコピーにファイル名のテキストを添える。
-        "public.file-url",
     ]
 }
