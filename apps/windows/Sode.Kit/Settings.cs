@@ -18,6 +18,9 @@ public sealed record AppFolder(string Path, bool IncludesSubfolders);
 public sealed record Settings
 {
     public IReadOnlyList<AppFolder> AppFolders { get; init; } = [];
+
+    /// <summary>ランチャーを出すホットキー。</summary>
+    public HotKey HotKey { get; init; } = HotKey.Standard;
 }
 
 /// <summary>
@@ -25,7 +28,8 @@ public sealed record Settings
 /// </summary>
 /// <remarks>
 /// ファイルが無いとき、読めないとき、内容が壊れているときは、既定の設定で始める。そのファイルは、
-/// 次に設定を変えたときに置き換わる。どのスレッドからでも呼べるが、変えるのは 1 つのスレッドから。
+/// 次に設定を変えたときに置き換わる。一部の値だけが壊れているときは、その値だけが既定になる。
+/// どのスレッドからでも呼べるが、変えるのは 1 つのスレッドから。
 /// </remarks>
 public sealed class SettingsStore
 {
@@ -85,10 +89,11 @@ public sealed class SettingsStore
             {
                 AppFolders =
                 [
-                    .. (stored?.AppFolders ?? [])
+                    .. (Parse<List<StoredAppFolder?>>(stored?.AppFolders) ?? [])
                         .Where(folder => !string.IsNullOrWhiteSpace(folder?.Path))
                         .Select(folder => new AppFolder(folder!.Path!, folder.IncludesSubfolders)),
                 ],
+                HotKey = HotKeyOf(Parse<StoredHotKey>(stored?.HotKey)),
             };
         }
         catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
@@ -103,18 +108,51 @@ public sealed class SettingsStore
         }
     }
 
+    private static HotKey HotKeyOf(StoredHotKey? stored)
+    {
+        if (stored is null)
+        {
+            return HotKey.Standard;
+        }
+
+        // 知らない修飾キーの値は、登録に渡すと別の意味になりうるので、落とす。
+        var modifiers = (HotKeyModifiers)stored.Modifiers
+            & (HotKeyModifiers.Alt | HotKeyModifiers.Control | HotKeyModifiers.Shift | HotKeyModifiers.Windows);
+        var hotKey = new HotKey(modifiers, stored.VirtualKey);
+
+        return hotKey.Problem is null ? hotKey : HotKey.Standard;
+    }
+
+    private static T? Parse<T>(JsonElement? value)
+        where T : class
+    {
+        try
+        {
+            return value?.Deserialize<T>(Json);
+        }
+        catch (JsonException error)
+        {
+            Trace.TraceError($"設定の値を読めないので、既定の値にする: {error.Message}");
+            return null;
+        }
+    }
+
     private void Write(Settings settings)
     {
+        var folders = settings.AppFolders.Select(folder => new StoredAppFolder
+        {
+            Path = folder.Path,
+            IncludesSubfolders = folder.IncludesSubfolders,
+        });
+        var hotKey = new StoredHotKey
+        {
+            Modifiers = (int)settings.HotKey.Modifiers,
+            VirtualKey = settings.HotKey.VirtualKey,
+        };
         var stored = new StoredSettings
         {
-            AppFolders =
-            [
-                .. settings.AppFolders.Select(folder => new StoredAppFolder
-                {
-                    Path = folder.Path,
-                    IncludesSubfolders = folder.IncludesSubfolders,
-                }),
-            ],
+            AppFolders = JsonSerializer.SerializeToElement(folders.ToList(), Json),
+            HotKey = JsonSerializer.SerializeToElement(hotKey, Json),
         };
 
         if (Path.GetDirectoryName(_path) is { Length: > 0 } directory)
@@ -129,9 +167,12 @@ public sealed class SettingsStore
     }
 
     // ファイルの形。手で書き換えられていてもよいように、どの値も欠けうるものとして読む。
+    // 1 つの値の型が違うだけで全部を失わないよう、値ごとに読み取る。
     private sealed class StoredSettings
     {
-        public List<StoredAppFolder?>? AppFolders { get; set; }
+        public JsonElement? AppFolders { get; set; }
+
+        public JsonElement? HotKey { get; set; }
     }
 
     private sealed class StoredAppFolder
@@ -139,5 +180,12 @@ public sealed class SettingsStore
         public string? Path { get; set; }
 
         public bool IncludesSubfolders { get; set; }
+    }
+
+    private sealed class StoredHotKey
+    {
+        public int Modifiers { get; set; }
+
+        public int VirtualKey { get; set; }
     }
 }

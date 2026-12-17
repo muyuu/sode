@@ -99,6 +99,39 @@ public class SettingsStoreTests
     }
 
     [Fact]
+    public void ホットキーは_読み直しても残り_保存していなければ既定になる()
+    {
+        using var directory = new TemporaryStore();
+        var store = new SettingsStore(PathIn(directory));
+        Assert.Equal(HotKey.Standard, store.Current.HotKey);
+
+        var hotKey = new HotKey(HotKeyModifiers.Control | HotKeyModifiers.Shift, 'K');
+        store.Update(settings => settings with { HotKey = hotKey });
+
+        Assert.Equal(hotKey, new SettingsStore(PathIn(directory)).Current.HotKey);
+    }
+
+    [Theory]
+    [InlineData("""{ "modifiers": 0, "virtualKey": 75 }""")]
+    [InlineData("""{ "modifiers": 2 }""")]
+    [InlineData("""{ "modifiers": 256, "virtualKey": 75 }""")]
+    [InlineData("""{ "modifiers": "Ctrl", "virtualKey": 75 }""")]
+    [InlineData("\"Ctrl+K\"")]
+    [InlineData("null")]
+    public void 保存されたホットキーが使えないものでも_それだけが既定になり_ほかの設定は残る(string hotKey)
+    {
+        using var directory = new TemporaryStore();
+        File.WriteAllText(
+            PathIn(directory),
+            $$"""{ "appFolders": [{ "path": "C:\\Tools" }], "hotKey": {{hotKey}} }""");
+
+        var store = new SettingsStore(PathIn(directory));
+
+        Assert.Equal(HotKey.Standard, store.Current.HotKey);
+        Assert.Single(store.Current.AppFolders);
+    }
+
+    [Fact]
     public void 保存できなくても_変更は効き_保存できなかったことが分かる()
     {
         using var directory = new TemporaryStore();

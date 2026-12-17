@@ -55,7 +55,8 @@ internal static class Program
 
         var clipboard = new SystemClipboard();
 
-        var appFolders = new AppFolderSetting(new SettingsStore(SettingsPath));
+        var settings = new SettingsStore(SettingsPath);
+        var appFolders = new AppFolderSetting(settings);
 
         // スタートメニューのアプリを先に並べる。同じものがフォルダにもあるときに、こちらが残る。
         var apps = new InstalledApps(() => StaThread.Run<IReadOnlyList<InstalledApp>>(() =>
@@ -71,13 +72,19 @@ internal static class Program
 
         var launcher = new Launcher(apps, history, clipboard);
         var window = new LauncherWindow(launcher, new AppIcons(), Finish);
-        var settings = new SettingsWindow(appFolders);
-
-        using var tray = new TrayIcon(window.ShowLauncher, settings.ShowSettings, application.Shutdown);
 
         using var messages = new MessageWindow();
         messages.HotKeyPressed += window.Toggle;
         messages.ClipboardChanged += () => Record(clipboard, history);
+
+        var hotKey = new HotKeySetting(settings, messages.RegisterHotKey);
+        var settingsWindow = new SettingsWindow(hotKey, appFolders);
+
+        using var tray = new TrayIcon(window.ShowLauncher, settingsWindow.ShowSettings, application.Shutdown)
+        {
+            HotKeyText = KeyboardLayout.Describe(hotKey.HotKey),
+        };
+        hotKey.Changed += () => tray.HotKeyText = KeyboardLayout.Describe(hotKey.HotKey);
 
         try
         {
@@ -89,17 +96,12 @@ internal static class Program
             tray.Notify("クリップボードを監視できないため、コピーしたテキストが履歴に入りません。");
         }
 
-        try
+        // 効かなくても、ランチャーは通知領域のアイコンから出せるので、常駐は続ける。
+        if (!hotKey.Activate())
         {
-            messages.RegisterHotKey(NativeMethods.MOD_ALT, NativeMethods.VK_SPACE);
-        }
-        catch (Win32Exception error)
-        {
-            // ランチャーは通知領域のアイコンからも出せるので、常駐は続ける。
-            Trace.TraceError($"ホットキーを登録できない: {error}");
             tray.Notify(
-                "Alt+Space を他のアプリが使っているため、ホットキーを登録できません。"
-                + "ランチャーは、通知領域のアイコンから開けます。");
+                $"{KeyboardLayout.Describe(hotKey.HotKey)} は、Windows か他のアプリが使っているため、ホットキーにできません。"
+                + "通知領域のアイコンの「設定…」で、ほかの組み合わせに変えられます。");
         }
 
         instance.OnShowRequested(() => application.Dispatcher.InvokeAsync(window.ShowLauncher));

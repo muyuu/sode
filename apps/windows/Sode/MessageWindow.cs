@@ -1,6 +1,8 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows.Interop;
+using Sode.Kit;
 
 namespace Sode;
 
@@ -13,10 +15,10 @@ namespace Sode;
 /// </remarks>
 internal sealed class MessageWindow : IDisposable
 {
-    private const int HotKeyId = 1;
-
     private readonly HwndSource _source;
-    private bool _hotKeyRegistered;
+    private readonly HashSet<int> _hotKeyIds = [];
+
+    private int _lastHotKeyId;
     private bool _listeningToClipboard;
 
     /// <summary>登録したホットキーが押された。</summary>
@@ -36,18 +38,25 @@ internal sealed class MessageWindow : IDisposable
     }
 
     /// <summary>
-    /// <paramref name="modifiers"/> と <paramref name="virtualKey"/> の組み合わせを、ホットキーとして登録する。
+    /// <paramref name="hotKey"/> を、ホットキーとして登録する。返したものを捨てると、登録が外れる。
+    /// 登録できなければ <c>null</c> を返す。他のアプリが同じ組み合わせを登録しているときなど。
     /// </summary>
-    /// <exception cref="Win32Exception">登録できない。他のアプリが同じ組み合わせを登録しているときなど。</exception>
-    public void RegisterHotKey(uint modifiers, uint virtualKey)
+    public IDisposable? RegisterHotKey(HotKey hotKey)
     {
+        // 前のものを外す前に次のものを登録できるよう、登録ごとに別の識別子を使う。
+        var id = _lastHotKeyId + 1;
+
         if (!NativeMethods.RegisterHotKey(
-                _source.Handle, HotKeyId, modifiers | NativeMethods.MOD_NOREPEAT, virtualKey))
+                _source.Handle, id, (uint)hotKey.Modifiers | NativeMethods.MOD_NOREPEAT, (uint)hotKey.VirtualKey))
         {
-            throw new Win32Exception(Marshal.GetLastWin32Error());
+            Trace.TraceError($"ホットキーを登録できない: {new Win32Exception(Marshal.GetLastWin32Error()).Message}");
+            return null;
         }
 
-        _hotKeyRegistered = true;
+        _lastHotKeyId = id;
+        _hotKeyIds.Add(id);
+
+        return new HotKeyRegistration(this, id);
     }
 
     /// <summary>
@@ -66,9 +75,9 @@ internal sealed class MessageWindow : IDisposable
 
     public void Dispose()
     {
-        if (_hotKeyRegistered)
+        foreach (var id in _hotKeyIds.ToList())
         {
-            NativeMethods.UnregisterHotKey(_source.Handle, HotKeyId);
+            UnregisterHotKey(id);
         }
 
         if (_listeningToClipboard)
@@ -79,11 +88,20 @@ internal sealed class MessageWindow : IDisposable
         _source.Dispose();
     }
 
+    private void UnregisterHotKey(int id)
+    {
+        if (_hotKeyIds.Remove(id))
+        {
+            NativeMethods.UnregisterHotKey(_source.Handle, id);
+        }
+    }
+
     private IntPtr HandleMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
         switch (message)
         {
-            case NativeMethods.WM_HOTKEY when wParam == HotKeyId:
+            // 外した後にも、外す前に押されたものの知らせが届くことがある。
+            case NativeMethods.WM_HOTKEY when _hotKeyIds.Contains((int)wParam):
                 HotKeyPressed?.Invoke();
                 handled = true;
                 break;
@@ -95,5 +113,10 @@ internal sealed class MessageWindow : IDisposable
         }
 
         return IntPtr.Zero;
+    }
+
+    private sealed class HotKeyRegistration(MessageWindow window, int id) : IDisposable
+    {
+        public void Dispose() => window.UnregisterHotKey(id);
     }
 }

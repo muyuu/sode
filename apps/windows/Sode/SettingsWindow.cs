@@ -13,17 +13,18 @@ namespace Sode;
 /// </remarks>
 internal sealed class SettingsWindow : Window
 {
-    public SettingsWindow(AppFolderSetting appFolders)
+    public SettingsWindow(HotKeySetting hotKey, AppFolderSetting appFolders)
     {
         Title = "sode の設定";
         Width = 600;
-        Height = 440;
+        Height = 520;
         MinWidth = 420;
         MinHeight = 280;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         FontSize = 14;
 
         var sections = new StackPanel { Margin = new Thickness(20) };
+        sections.Children.Add(new HotKeySection(hotKey) { Margin = new Thickness(0, 0, 0, 28) });
         sections.Children.Add(new AppFolderSection(appFolders));
 
         Content = new ScrollViewer

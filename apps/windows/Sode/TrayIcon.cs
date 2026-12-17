@@ -13,6 +13,7 @@ internal sealed class TrayIcon : IDisposable
 {
     private readonly WinForms.NotifyIcon _icon;
     private readonly Drawing.Icon _image;
+    private readonly WinForms.ToolStripMenuItem _showLauncherItem;
 
     /// <param name="showLauncher">アイコンのクリックか、メニューの「ランチャーを開く」で呼ばれる。</param>
     /// <param name="openSettings">メニューの「設定…」で呼ばれる。</param>
@@ -22,7 +23,8 @@ internal sealed class TrayIcon : IDisposable
         _image = DrawImage();
 
         var menu = new WinForms.ContextMenuStrip();
-        menu.Items.Add("ランチャーを開く（Alt+Space）", null, (_, _) => showLauncher());
+        _showLauncherItem = new WinForms.ToolStripMenuItem("ランチャーを開く", null, (_, _) => showLauncher());
+        menu.Items.Add(_showLauncherItem);
         menu.Items.Add("設定…", null, (_, _) => openSettings());
         menu.Items.Add(new WinForms.ToolStripSeparator());
         menu.Items.Add("sode を終了", null, (_, _) => quit());
@@ -41,6 +43,14 @@ internal sealed class TrayIcon : IDisposable
                 showLauncher();
             }
         };
+    }
+
+    /// <summary>
+    /// メニューの「ランチャーを開く」に添える、ホットキーの表示。
+    /// </summary>
+    public string HotKeyText
+    {
+        set => _showLauncherItem.ShortcutKeyDisplayString = value;
     }
 
     /// <summary>
