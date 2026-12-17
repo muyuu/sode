@@ -22,6 +22,7 @@ internal sealed class LauncherWindow : Window
     private readonly TextBlock _placeholder = new();
     private readonly LauncherRowList _list;
     private readonly TextBlock _empty = new();
+    private readonly TextBlock _notice = new();
 
     private IntPtr _handle;
     private IntPtr _previousWindow;
@@ -31,11 +32,13 @@ internal sealed class LauncherWindow : Window
     /// 確定したものに、ウインドウを閉じた後に行うことがあるときに、閉じてから呼ばれる。
     /// 2 つ目の引数は、ランチャーを出す前に使われていたウインドウ。無いときは 0。
     /// </param>
-    public LauncherWindow(Launcher launcher, AppIcons icons, Action<LauncherAction, IntPtr> onFinish)
+    public LauncherWindow(
+        Launcher launcher, AppIcons icons, ImageThumbnails<ImageSource> thumbnails,
+        Action<LauncherAction, IntPtr> onFinish)
     {
         _launcher = launcher;
         _onFinish = onFinish;
-        _list = new LauncherRowList(icons);
+        _list = new LauncherRowList(icons, thumbnails);
 
         Title = "sode";
         Width = 600;
@@ -90,6 +93,10 @@ internal sealed class LauncherWindow : Window
         _empty.HorizontalAlignment = HorizontalAlignment.Center;
         _empty.VerticalAlignment = VerticalAlignment.Center;
 
+        _notice.TextWrapping = TextWrapping.Wrap;
+        _notice.Margin = new Thickness(14, 8, 14, 10);
+        _notice.Visibility = Visibility.Collapsed;
+
         var body = new Grid();
         body.Children.Add(_list);
         body.Children.Add(_empty);
@@ -97,8 +104,10 @@ internal sealed class LauncherWindow : Window
         var root = new DockPanel();
         DockPanel.SetDock(header, Dock.Top);
         DockPanel.SetDock(separator, Dock.Top);
+        DockPanel.SetDock(_notice, Dock.Bottom);
         root.Children.Add(header);
         root.Children.Add(separator);
+        root.Children.Add(_notice);
         root.Children.Add(body);
         Content = root;
 
@@ -234,6 +243,7 @@ internal sealed class LauncherWindow : Window
     {
         switch (_launcher.Confirm())
         {
+            case LauncherOutcome.Nothing:
             case LauncherOutcome.EnteredMode:
                 Render();
                 break;
@@ -280,6 +290,8 @@ internal sealed class LauncherWindow : Window
                 _list.ItemsSource = _launcher.Rows;
             }
             _list.SelectedIndex = _launcher.SelectedIndex ?? -1;
+
+            ShowNotice(_launcher.ConfirmationFailure is { } failure ? $"⚠ {MessageOf(failure)}" : "");
             if (_list.SelectedItem is { } selected)
             {
                 _list.ScrollIntoView(selected);
@@ -290,7 +302,7 @@ internal sealed class LauncherWindow : Window
                 (_, null) => "",
                 (LauncherMode.Root, _) => "一致するアプリはありません",
                 (LauncherMode.History, LauncherEmptyReason.NoItems) =>
-                    "履歴はまだありません\nテキストをコピーすると、ここに並びます",
+                    "履歴はまだありません\nコピーすると、ここに並びます",
                 (LauncherMode.History, _) => "一致する項目はありません",
                 (LauncherMode.Snippets, LauncherEmptyReason.Unavailable) =>
                     "スニペットを開けませんでした\n通知領域のアイコンの「スニペット…」を選ぶと、理由が出ます",
@@ -301,6 +313,45 @@ internal sealed class LauncherWindow : Window
         finally
         {
             _rendering = false;
+        }
+    }
+
+    /// <summary>
+    /// 一覧の下に <paramref name="message"/> を出す。空のときは、出ているものを消す。
+    /// </summary>
+    private void ShowNotice(string message)
+    {
+        if (_notice.Text == message)
+        {
+            return;
+        }
+
+        _notice.Text = message;
+        _notice.Visibility = message.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        // 一覧の高さが決まってからでないと、選んだ行を見える位置まで動かせない。
+        UpdateLayout();
+    }
+
+    private static string MessageOf(LauncherConfirmationFailure failure)
+    {
+        switch (failure)
+        {
+            case LauncherConfirmationFailure.ImageUnreadable:
+                return "画像を読めないため、貼り付けられません";
+
+            case LauncherConfirmationFailure.FilesNotFound { Missing: var missing, Total: var total }:
+                var name = $"「{FilesSummary.Of([missing[0]]).Line}」";
+                if (total == 1)
+                {
+                    return $"{name}が見つからないため、貼り付けられません";
+                }
+
+                var names = missing.Count == 1 ? name : $"{name}など";
+                return $"{total} 件のうち {missing.Count} 件（{names}）が見つからないため、貼り付けられません";
+
+            default:
+                throw new ArgumentOutOfRangeException(nameof(failure));
         }
     }
 

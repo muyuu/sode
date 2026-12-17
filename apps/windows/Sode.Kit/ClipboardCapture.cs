@@ -15,29 +15,59 @@ public static class ClipboardCapture
     public const string ExclusionFormat = "ExcludeClipboardContentFromMonitorProcessing";
 
     /// <summary>
-    /// <paramref name="clipboard"/> の今の内容から、履歴に入れるテキストを返す。入れないときは <c>null</c>。
+    /// <paramref name="clipboard"/> の今の内容から、履歴に入れるものを返す。入れないときは <c>null</c>。
     /// </summary>
     /// <remarks>
-    /// 次の内容は入れない。
-    /// <list type="bullet">
-    /// <item>テキストを含まない内容、空のテキスト、ファイルのコピー</item>
-    /// <item>コピー元が「履歴に残さない」印を付けた内容</item>
+    /// 複数の種類の内容があるときは、次の順で最初に当てはまるものだけを返す。
+    /// <list type="number">
+    /// <item>ファイル。画像ファイルのコピーも、画像ではなくファイルになる。</item>
+    /// <item>テキスト。ただし、画像に添えられた、リンクのアドレスだけのテキストは除く。</item>
+    /// <item>画像</item>
     /// </list>
+    /// どれも含まない内容と、コピー元が「履歴に残さない」印を付けた内容は入れない。
     /// </remarks>
-    public static string? TextToRecord(IClipboard clipboard)
+    public static CopiedContent? ContentToRecord(IClipboard clipboard)
     {
-        if (clipboard.Formats.Any(ExcludedFormats.Contains))
+        var formats = clipboard.Formats;
+        if (formats.Any(ExcludedFormats.Contains) || clipboard.ReadUInt32(CanIncludeInClipboardHistory) == 0)
         {
             return null;
         }
 
-        if (clipboard.ReadUInt32(CanIncludeInClipboardHistory) == 0)
+        // ファイルのコピーに、名前やパスのテキストを添えるアプリがある。
+        // パスを読めなくても、それをコピーされたものとして扱わない。
+        if (formats.Contains(FileFormat))
         {
-            return null;
+            return clipboard.FilePaths is { Count: > 0 } paths ? new CopiedContent.Files(paths) : null;
         }
 
-        return clipboard.Text is { Length: > 0 } text ? text : null;
+        var text = clipboard.Text is { Length: > 0 } value ? new CopiedContent.Text(value) : null;
+        if (text is not null && !IsLinkAddress(text.Value, clipboard))
+        {
+            return text;
+        }
+
+        return clipboard.ImageData is { } image ? new CopiedContent.Image(image) : text;
     }
+
+    /// <summary>
+    /// <paramref name="text"/> が、コピーされたもののアドレスを書いただけのものか。
+    /// </summary>
+    /// <remarks>
+    /// 画像のコピーに、画像のアドレスをリンクとテキストの両方で添えるブラウザがある。
+    /// </remarks>
+    private static bool IsLinkAddress(string text, IClipboard clipboard) =>
+        clipboard.LinkAddress is { } link && ReadableAddress(text) == ReadableAddress(link);
+
+    // 同じアドレスでも、エンコードされた文字を、片方だけ読める形に直してあることがある。
+    private static string ReadableAddress(string address)
+    {
+        var encoded = Uri.TryCreate(address.Trim(), UriKind.Absolute, out var uri) ? uri.AbsoluteUri : address;
+
+        return Uri.UnescapeDataString(encoded);
+    }
+
+    private const string FileFormat = "FileDrop";
 
     // Windows が定める印。値が 0 のときに、クリップボードの履歴に入れないことを表す。
     // https://learn.microsoft.com/windows/win32/dataxchg/clipboard-formats#cloud-clipboard-and-clipboard-history-formats
@@ -49,8 +79,5 @@ public static class ClipboardCapture
 
         // 上の印が定まる前から、パスワードマネージャー（KeePass など）が同じ意味で付けている印。
         "Clipboard Viewer Ignore",
-
-        // ファイルのコピーに、名前やパスのテキストを添えるアプリがある。
-        "FileDrop",
     ];
 }
