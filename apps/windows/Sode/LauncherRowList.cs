@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using Sode.Core;
 using Sode.Kit;
 
 namespace Sode;
@@ -16,6 +17,9 @@ internal sealed class LauncherRowList : ListBox
     private static readonly Brush QuietText = Freeze(new SolidColorBrush(Color.FromRgb(0x6B, 0x6B, 0x6B)));
     private static readonly Brush BadgeBackground = Freeze(new SolidColorBrush(Color.FromRgb(0xE6, 0xE6, 0xE6)));
 
+    /// <summary>Segoe MDL2 Assets の、電卓の絵。</summary>
+    private const string CalculatorGlyph = "\uE8EF";
+
     private readonly AppIcons _icons;
 
     public LauncherRowList(AppIcons icons)
@@ -29,6 +33,11 @@ internal sealed class LauncherRowList : ListBox
         // 横に広がれると、長い行が省略されずに横スクロールになる。
         ScrollViewer.SetHorizontalScrollBarVisibility(this, ScrollBarVisibility.Disabled);
     }
+
+    /// <summary>
+    /// 式の結果の行に添える、計算した式。行を入れ替える前に設定する。
+    /// </summary>
+    public string Expression { get; set; } = "";
 
     /// <summary>
     /// キーワードで入るモードの、一覧に見せる名前。
@@ -57,6 +66,8 @@ internal sealed class LauncherRowList : ListBox
         LauncherRow.Keyword keyword => PresentKeyword(keyword.Value),
         LauncherRow.App app => PresentApp(app.Value),
         LauncherRow.HistoryEntry entry => PresentEntry(EntrySummary.Of(entry.Value.Text)),
+        LauncherRow.CalculationResult result => PresentCalculation(ResultText(result.Value)),
+        LauncherRow.CalculationFailure failure => PresentCalculation(FailureText(failure.Problem)),
         _ => throw new ArgumentOutOfRangeException(nameof(row)),
     };
 
@@ -126,6 +137,49 @@ internal sealed class LauncherRowList : ListBox
 
         return panel;
     }
+
+    private UIElement PresentCalculation(TextBlock result)
+    {
+        var icon = new TextBlock
+        {
+            Text = CalculatorGlyph,
+            FontFamily = new FontFamily("Segoe MDL2 Assets"),
+            FontSize = 18,
+            Width = 24,
+            Margin = new Thickness(0, 0, 8, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+
+        result.Margin = new Thickness(8, 0, 0, 0);
+        result.VerticalAlignment = VerticalAlignment.Center;
+
+        // 幅が足りないときは、式を省いて、結果を残す。
+        var panel = new DockPanel { HorizontalAlignment = HorizontalAlignment.Left };
+        DockPanel.SetDock(icon, Dock.Left);
+        DockPanel.SetDock(result, Dock.Right);
+        panel.Children.Add(icon);
+        panel.Children.Add(result);
+        panel.Children.Add(Line(Expression.Trim()));
+
+        return panel;
+    }
+
+    private static TextBlock ResultText(Calculation calculation) => new()
+    {
+        Text = $"{(calculation.IsRounded ? "≈" : "=")} {calculation.Display}",
+        FontWeight = FontWeights.SemiBold,
+    };
+
+    private static TextBlock FailureText(CalculationProblem problem) => new()
+    {
+        Text = problem switch
+        {
+            CalculationProblem.DivisionByZero => "0 では割れません",
+            CalculationProblem.OutOfRange => "桁が多すぎて計算できません",
+            _ => throw new ArgumentOutOfRangeException(nameof(problem)),
+        },
+        Foreground = QuietText,
+    };
 
     private static TextBlock Line(string text) => new()
     {

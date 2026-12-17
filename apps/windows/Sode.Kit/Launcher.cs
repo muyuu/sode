@@ -28,6 +28,18 @@ public enum LauncherEmptyReason
 }
 
 /// <summary>
+/// 式の結果を出せない理由。
+/// </summary>
+public enum CalculationProblem
+{
+    /// <summary>0 で割っている。</summary>
+    DivisionByZero,
+
+    /// <summary>数か、計算の途中の値が、扱える範囲を超えている。</summary>
+    OutOfRange,
+}
+
+/// <summary>
 /// 最初の状態で打って確定すると、<paramref name="Mode"/> に入る語。
 /// </summary>
 public sealed record LauncherKeyword(string Word, LauncherMode Mode);
@@ -44,6 +56,12 @@ public abstract record LauncherRow
     public sealed record App(InstalledApp Value) : LauncherRow;
 
     public sealed record HistoryEntry(Entry Value) : LauncherRow;
+
+    /// <summary>入力を式として計算した結果。</summary>
+    public sealed record CalculationResult(Calculation Value) : LauncherRow;
+
+    /// <summary>入力は式だが、結果を出せない。確定できない。</summary>
+    public sealed record CalculationFailure(CalculationProblem Problem) : LauncherRow;
 }
 
 /// <summary>
@@ -73,8 +91,10 @@ public abstract record LauncherOutcome
     /// <summary>モードが変わり、入力が空になった。ランチャーは出したままにする。</summary>
     public sealed record EnteredMode : LauncherOutcome;
 
-    /// <summary>ランチャーを閉じて、<paramref name="Action"/> を行う。</summary>
-    public sealed record Finished(LauncherAction Action) : LauncherOutcome;
+    /// <summary>
+    /// ランチャーを閉じる。<paramref name="Action"/> があるときは、閉じた後にそれを行う。
+    /// </summary>
+    public sealed record Finished(LauncherAction? Action) : LauncherOutcome;
 }
 
 /// <summary>
@@ -99,7 +119,7 @@ public sealed class Launcher
 
     /// <summary>
     /// アプリは <paramref name="apps"/> から、履歴の項目は <paramref name="history"/> から並べる。
-    /// 確定した履歴の項目は <paramref name="clipboard"/> に書く。
+    /// 確定した履歴の項目と式の結果は <paramref name="clipboard"/> に書く。
     /// </summary>
     public Launcher(IAppCatalog apps, History history, IClipboard clipboard)
     {
@@ -143,6 +163,7 @@ public sealed class Launcher
     /// <remarks>
     /// 最初の状態では、アプリを名前で絞る。入力が空の間はアプリを並べず、キーワードを並べる。
     /// 入力がキーワードそのもののときは、そのキーワードをアプリより上に並べる。
+    /// 入力が式のときは、その結果か、結果を出せない理由を、先頭に並べる。
     /// 履歴の一覧では、履歴の検索で絞る。
     /// </remarks>
     public void SetQuery(string query)
@@ -206,6 +227,8 @@ public sealed class Launcher
     /// </summary>
     /// <remarks>
     /// 履歴の項目は、返す前にクリップボードに入り、履歴の先頭に移っている。
+    /// 式の結果は、返す前に、桁区切りの無い数でクリップボードに入っている。
+    /// 結果を出せない式の行は確定できず、<see cref="LauncherOutcome.Nothing"/> を返す。
     /// クリップボードに入れられなかったときは、何も変えずに <see cref="LauncherOutcome.Nothing"/> を返す。
     /// 履歴の先頭に移せなかったときも、クリップボードには入れて、貼り付けることにする。
     /// </remarks>
@@ -227,6 +250,14 @@ public sealed class Launcher
 
             case LauncherRow.HistoryEntry entry:
                 return Paste(entry.Value.Text);
+
+            case LauncherRow.CalculationResult result:
+                return _clipboard.TrySetText(result.Value.Value)
+                    ? new LauncherOutcome.Finished(null)
+                    : new LauncherOutcome.Nothing();
+
+            case LauncherRow.CalculationFailure:
+                return new LauncherOutcome.Nothing();
 
             default:
                 throw new InvalidOperationException($"知らない行: {Rows[index]}");
@@ -273,9 +304,30 @@ public sealed class Launcher
 
         return
         [
+            .. CalculationRows(query),
             .. keywords.Select(keyword => new LauncherRow.Keyword(keyword)),
             .. ranked.Select(position => new LauncherRow.App(candidates[(int)position])),
         ];
+    }
+
+    private static LauncherRow[] CalculationRows(string query)
+    {
+        try
+        {
+            return [new LauncherRow.CalculationResult(SodeCore.Calculate(query))];
+        }
+        catch (CalculationException.DivisionByZero)
+        {
+            return [new LauncherRow.CalculationFailure(CalculationProblem.DivisionByZero)];
+        }
+        catch (CalculationException.OutOfRange)
+        {
+            return [new LauncherRow.CalculationFailure(CalculationProblem.OutOfRange)];
+        }
+        catch (CalculationException.NotAnExpression)
+        {
+            return [];
+        }
     }
 
     private LauncherOutcome Paste(string text)
