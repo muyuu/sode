@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
@@ -10,18 +11,21 @@ using Sode.Kit;
 namespace Sode;
 
 /// <summary>
-/// スタートメニューに出るアプリ。シェルの「アプリケーション」フォルダ（<c>shell:AppsFolder</c>）から得る。
+/// シェルを通したアプリの列挙・起動・アイコン。
 /// </summary>
 /// <remarks>
-/// このフォルダには、スタートメニューのショートカットと、ストアから入れたアプリの両方が並ぶ。
-/// アプリの識別子は、このフォルダの中での名前（AppUserModelID）。
+/// アプリは、シェルが解釈できる名前（<see cref="InstalledApp.Id"/>）で指す。
 /// シングルスレッド アパートメントのスレッドから呼ぶ。
 /// </remarks>
 internal static class ShellApps
 {
     /// <summary>
-    /// 今あるアプリを返す。順序は決まっていない。
+    /// スタートメニューに出るアプリを返す。順序は決まっていない。
     /// </summary>
+    /// <remarks>
+    /// シェルの「アプリケーション」フォルダ（<c>shell:AppsFolder</c>）から得る。このフォルダには、
+    /// スタートメニューのショートカットと、ストアから入れたアプリの両方が並ぶ。
+    /// </remarks>
     public static IReadOnlyList<InstalledApp> Scan()
     {
         SHGetKnownFolderItem(AppsFolder, 0, IntPtr.Zero, typeof(IShellItem).GUID, out var folder);
@@ -33,10 +37,11 @@ internal static class ShellApps
         {
             try
             {
+                // フォルダの中での名前は、AppUserModelID。
                 item.GetDisplayName(SIGDN.ParentRelativeParsing, out var id);
                 item.GetDisplayName(SIGDN.NormalDisplay, out var name);
 
-                apps.Add(new InstalledApp(id, name));
+                apps.Add(new InstalledApp($@"shell:AppsFolder\{id}", name, TargetOf(item)));
             }
             catch (COMException error)
             {
@@ -57,10 +62,42 @@ internal static class ShellApps
     /// <exception cref="Win32Exception">開けない。</exception>
     public static void Open(InstalledApp app)
     {
-        using var process = Process.Start(new ProcessStartInfo(ParsingName(app))
+        using var process = Process.Start(new ProcessStartInfo(app.Id)
         {
             UseShellExecute = true,
+
+            // 実行ファイルには、自分のあるフォルダから起動されることを前提にしているものがある。
+            WorkingDirectory = Path.IsPathFullyQualified(app.Id) ? Path.GetDirectoryName(app.Id) ?? "" : "",
         });
+    }
+
+    /// <summary>
+    /// スタートメニューのアプリが、引数なしで起動する実行ファイルのフル パス。
+    /// 引数を付けるものと、実行ファイルを持たないもの（ストアから入れたアプリ）は <c>null</c>。
+    /// </summary>
+    private static string? TargetOf(IShellItem item)
+    {
+        if (item is not IShellItem2 properties)
+        {
+            return null;
+        }
+
+        var argumentsKey = LinkArguments;
+        if (properties.GetString(ref argumentsKey, out var arguments) == 0
+            && !string.IsNullOrWhiteSpace(arguments))
+        {
+            return null;
+        }
+
+        var targetKey = LinkTargetParsingPath;
+        if (properties.GetString(ref targetKey, out var target) != 0
+            || string.IsNullOrWhiteSpace(target)
+            || !Path.IsPathFullyQualified(target))
+        {
+            return null;
+        }
+
+        return Path.GetFullPath(target);
     }
 
     /// <summary>
@@ -73,7 +110,7 @@ internal static class ShellApps
         try
         {
             SHCreateItemFromParsingName(
-                ParsingName(app), IntPtr.Zero, typeof(IShellItemImageFactory).GUID, out var factory);
+                app.Id, IntPtr.Zero, typeof(IShellItemImageFactory).GUID, out var factory);
             try
             {
                 if (factory.GetImage(new SIZE { Width = size, Height = size }, IconOnly, out bitmap) != 0)
@@ -106,9 +143,15 @@ internal static class ShellApps
         }
     }
 
-    private static string ParsingName(InstalledApp app) => $@"shell:AppsFolder\{app.Id}";
-
     private static readonly Guid AppsFolder = new("1e87508d-89c2-42f0-8a7e-645a0f50ca58");
+
+    /// <summary>ショートカットが指す先のパス（System.Link.TargetParsingPath）。</summary>
+    private static readonly PROPERTYKEY LinkTargetParsingPath =
+        new() { FormatId = new("b9b4b3fc-2b51-4a42-b5d8-324146afcf25"), PropertyId = 2 };
+
+    /// <summary>ショートカットが付ける引数（System.Link.Arguments）。</summary>
+    private static readonly PROPERTYKEY LinkArguments =
+        new() { FormatId = new("436f2667-14e2-4feb-b30a-146c53b5b674"), PropertyId = 100 };
 
     /// <summary>フォルダの中身を列挙するハンドラー（BHID_EnumItems）。</summary>
     private static readonly Guid EnumItemsHandler = new("94f60519-2850-4924-aa5a-d15e84868039");
@@ -148,6 +191,52 @@ internal static class ShellApps
         void GetAttributes(uint mask, out uint attributes);
 
         void Compare(IShellItem other, uint hint, out int order);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PROPERTYKEY
+    {
+        public Guid FormatId;
+        public uint PropertyId;
+    }
+
+    // IShellItem を継ぐインターフェイス。先頭に IShellItem のメソッドを同じ順で並べる。
+    // 呼ばないメソッドは、並びの位置を保つためだけに置く。
+    [ComImport]
+    [Guid("7e9fb0d3-919f-4307-ab2e-9b1860310c93")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IShellItem2
+    {
+        void BindToHandler();
+
+        void GetParent();
+
+        void GetDisplayName();
+
+        void GetAttributes();
+
+        void Compare();
+
+        void GetPropertyStore();
+
+        void GetPropertyStoreWithCreateObject();
+
+        void GetPropertyStoreForKeys();
+
+        void GetPropertyDescriptionList();
+
+        void Update();
+
+        void GetProperty();
+
+        void GetCLSID();
+
+        void GetFileTime();
+
+        void GetInt32();
+
+        [PreserveSig]
+        int GetString(ref PROPERTYKEY key, [MarshalAs(UnmanagedType.LPWStr)] out string? value);
     }
 
     [ComImport]

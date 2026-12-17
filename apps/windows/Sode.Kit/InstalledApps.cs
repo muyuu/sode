@@ -19,7 +19,7 @@ public sealed class InstalledApps : IAppCatalog
 
     /// <param name="scan">
     /// 今あるアプリを探して返す。呼び出したスレッドとは別のスレッドで呼ばれる。
-    /// 順序と重複は問わない。
+    /// 同じものが重なっていてよい。重なったときは、先に返したものが残る。
     /// </param>
     public InstalledApps(Func<IReadOnlyList<InstalledApp>> scan)
     {
@@ -27,8 +27,12 @@ public sealed class InstalledApps : IAppCatalog
     }
 
     /// <summary>
-    /// 名前の順。同じ識別子のものは 1 つにまとまり、名前の無いものは入らない。
+    /// 名前の順。名前の無いものは入らない。
     /// </summary>
+    /// <remarks>
+    /// <see cref="InstalledApp.Id"/> が同じものと、<see cref="InstalledApp.Target"/> が同じものは、
+    /// 先に見つかった 1 つにまとまる。
+    /// </remarks>
     public IReadOnlyList<InstalledApp> Apps => _apps;
 
     public void Reload()
@@ -70,11 +74,27 @@ public sealed class InstalledApps : IAppCatalog
         }
     }
 
-    private static IReadOnlyList<InstalledApp> Arrange(IReadOnlyList<InstalledApp> found) =>
-    [
-        .. found
-            .Where(app => !string.IsNullOrWhiteSpace(app.Name))
-            .DistinctBy(app => app.Id)
-            .OrderBy(app => app.Name, StringComparer.CurrentCultureIgnoreCase),
-    ];
+    private static IReadOnlyList<InstalledApp> Arrange(IReadOnlyList<InstalledApp> found)
+    {
+        var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var targets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        var apps = new List<InstalledApp>();
+        foreach (var app in found)
+        {
+            if (string.IsNullOrWhiteSpace(app.Name) || !ids.Add(app.Id))
+            {
+                continue;
+            }
+
+            if (app.Target is { } target && !targets.Add(target))
+            {
+                continue;
+            }
+
+            apps.Add(app);
+        }
+
+        return [.. apps.OrderBy(app => app.Name, StringComparer.CurrentCultureIgnoreCase)];
+    }
 }

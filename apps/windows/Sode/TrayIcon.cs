@@ -15,13 +15,15 @@ internal sealed class TrayIcon : IDisposable
     private readonly Drawing.Icon _image;
 
     /// <param name="showLauncher">アイコンのクリックか、メニューの「ランチャーを開く」で呼ばれる。</param>
+    /// <param name="openSettings">メニューの「設定…」で呼ばれる。</param>
     /// <param name="quit">メニューの「sode を終了」で呼ばれる。</param>
-    public TrayIcon(Action showLauncher, Action quit)
+    public TrayIcon(Action showLauncher, Action openSettings, Action quit)
     {
         _image = DrawImage();
 
         var menu = new WinForms.ContextMenuStrip();
         menu.Items.Add("ランチャーを開く（Alt+Space）", null, (_, _) => showLauncher());
+        menu.Items.Add("設定…", null, (_, _) => openSettings());
         menu.Items.Add(new WinForms.ToolStripSeparator());
         menu.Items.Add("sode を終了", null, (_, _) => quit());
 

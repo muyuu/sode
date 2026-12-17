@@ -45,6 +45,9 @@ internal static class Program
     private static string HistoryPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "sode", "history.db");
 
+    private static string SettingsPath => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "sode", "settings.json");
+
     private static void Run(SingleInstance instance, History history)
     {
         // ウインドウを閉じても終わらない。終わるのは、メニューの「sode を終了」。
@@ -52,14 +55,25 @@ internal static class Program
 
         var clipboard = new SystemClipboard();
 
-        var apps = new InstalledApps(() => StaThread.Run(ShellApps.Scan));
+        var appFolders = new AppFolderSetting(new SettingsStore(SettingsPath));
+
+        // スタートメニューのアプリを先に並べる。同じものがフォルダにもあるときに、こちらが残る。
+        var apps = new InstalledApps(() => StaThread.Run<IReadOnlyList<InstalledApp>>(() =>
+        [
+            .. ShellApps.Scan(),
+            .. AppFolderScan.Apps(appFolders.Folders, ShellLink.TargetOf),
+        ]));
         // 最初にランチャーを出したときに、もう並べられるようにしておく。
         apps.Reload();
 
+        // 探している途中で設定が変わると、その探索は前の設定で終わる。終わってから、もう一度探す。
+        appFolders.Changed += () => apps.RefreshAsync().ContinueWith(_ => apps.Reload());
+
         var launcher = new Launcher(apps, history, clipboard);
         var window = new LauncherWindow(launcher, new AppIcons(), Finish);
+        var settings = new SettingsWindow(appFolders);
 
-        using var tray = new TrayIcon(window.ShowLauncher, application.Shutdown);
+        using var tray = new TrayIcon(window.ShowLauncher, settings.ShowSettings, application.Shutdown);
 
         using var messages = new MessageWindow();
         messages.HotKeyPressed += window.Toggle;
