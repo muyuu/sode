@@ -23,17 +23,20 @@ internal sealed class SingleInstance : IDisposable
     }
 
     /// <summary>
-    /// まだ起動していなければ、印を持って返す。起動済みなら、そちらにランチャーを出すよう頼んで
-    /// <c>null</c> を返す。
+    /// まだ起動していなければ、印を持って返す。起動済みなら <c>null</c> を返す。
     /// </summary>
-    public static SingleInstance? Acquire()
+    /// <param name="asksToShow">起動済みのときに、そちらにランチャーを出すよう頼むか。</param>
+    public static SingleInstance? Acquire(bool asksToShow)
     {
         var showRequested = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName);
         var mutex = new Mutex(initiallyOwned: false, MutexName, out var createdNew);
 
         if (!createdNew)
         {
-            showRequested.Set();
+            if (asksToShow)
+            {
+                showRequested.Set();
+            }
 
             mutex.Dispose();
             showRequested.Dispose();

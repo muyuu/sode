@@ -11,9 +11,10 @@ namespace Sode;
 internal static class Program
 {
     [STAThread]
-    private static int Main()
+    private static int Main(string[] args)
     {
-        using var instance = SingleInstance.Acquire();
+        // サインイン時の起動は、使う人がランチャーを出そうとしたものではない。
+        using var instance = SingleInstance.Acquire(asksToShow: !args.Contains(StartupSetting.LaunchArgument));
         if (instance is null)
         {
             return 0;
@@ -110,7 +111,14 @@ internal static class Program
         messages.ClipboardChanged += () => Record(clipboard, history);
 
         var hotKey = new HotKeySetting(settings, messages.RegisterHotKey);
-        var settingsWindow = new SettingsWindow(hotKey, appFolders);
+
+        var startup = new StartupSetting(new StartupRegistration(), Environment.ProcessPath ?? "");
+        if (startup.Repair() is { } problem)
+        {
+            Trace.TraceError($"サインイン時の起動の登録を、今の場所に直せない: {problem}");
+        }
+
+        var settingsWindow = new SettingsWindow(hotKey, appFolders, startup);
 
         void Quit()
         {
