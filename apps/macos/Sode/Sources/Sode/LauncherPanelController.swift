@@ -23,6 +23,7 @@ final class LauncherPanelController: NSObject {
     private var constraintsWithoutNotice: [NSLayoutConstraint] = []
 
     private var outsideClickMonitor: Any?
+    private let asciiInput = ASCIIInput()
 
     /// 履歴の画像の項目には、`history` から読んだ縮小した画像を見せる。
     ///
@@ -64,6 +65,7 @@ final class LauncherPanelController: NSObject {
         }
 
         placeOnScreenWithPointer()
+        asciiInput.begin()
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(searchField)
 
@@ -88,6 +90,9 @@ final class LauncherPanelController: NSObject {
         thumbnails.load([])
 
         guard panel.isVisible else { return }
+
+        // 日本語の入力ソースは、選んだ後にキーウインドウが変わるまで、実際の入力に効かないことがある。
+        asciiInput.end()
         panel.orderOut(nil)
     }
 
