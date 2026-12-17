@@ -28,6 +28,9 @@ internal sealed class LauncherWindow : Window
     private IntPtr _previousWindow;
     private bool _rendering;
 
+    /// <summary>ランチャーを出したときの、日本語入力などのオンとオフ。出していないときは <c>null</c>。</summary>
+    private InputMethodState? _previousImeState;
+
     /// <param name="onFinish">
     /// 確定したものに、ウインドウを閉じた後に行うことがあるときに、閉じてから呼ばれる。
     /// 2 つ目の引数は、ランチャーを出す前に使われていたウインドウ。無いときは 0。
@@ -157,6 +160,9 @@ internal sealed class LauncherWindow : Window
 
         Activate();
         _input.Focus();
+
+        _previousImeState ??= InputMethod.Current.ImeState;
+        InputMethod.Current.ImeState = InputMethodState.Off;
     }
 
     protected override void OnClosing(CancelEventArgs e)
@@ -172,6 +178,13 @@ internal sealed class LauncherWindow : Window
     {
         if (IsVisible)
         {
+            // 日本語入力のオンとオフは、Windows の設定によって、ほかのアプリと共有される。
+            if (_previousImeState is { } imeState)
+            {
+                _previousImeState = null;
+                InputMethod.Current.ImeState = imeState;
+            }
+
             Hide();
         }
     }
