@@ -71,7 +71,19 @@ jobs:
     # 付けないと、失敗したときに飛ばされる。飛ばされた検査は、成功として扱われる。
     if: always()
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
 
     steps:
-      - run: exit 1
-        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+      # needs の結果では見落とす。呼び出した CI のジョブは、マシンが割り当てられずに取り消されても、
+      # needs では失敗にも取り消しにもならないことがある。
+      - run: |
+          failed=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
+            --jq '.jobs[] | select(.name != "required" and .conclusion != "success" and .conclusion != "skipped") | "\(.name): \(.conclusion)"')
+
+          if [ -n "$failed" ]; then
+            echo "$failed"
+            exit 1
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
