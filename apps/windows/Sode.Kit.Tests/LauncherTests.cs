@@ -20,7 +20,7 @@ public class LauncherTests
     private static InstalledApp App(string name) => new($"id:{name}", name);
 
     /// <summary>
-    /// 捨てるときに消える保存先の履歴と、アプリの一覧を持つランチャー。
+    /// 捨てるときに消える保存先の履歴とスニペット、アプリの一覧を持つランチャー。
     /// </summary>
     private sealed class Fixture : IDisposable
     {
@@ -32,13 +32,24 @@ public class LauncherTests
 
         public History History { get; }
 
+        public Snippets Snippets { get; }
+
         public Launcher Launcher { get; }
 
         /// <summary>
         /// <paramref name="history"/> を先頭から順に追加した履歴で作る。後ろのものほど新しい。
+        /// スニペットは、<paramref name="snippets"/> の名前と本文で作る。
         /// </summary>
-        public Fixture(InstalledApp[]? apps = null, string[]? history = null)
+        public Fixture(
+            InstalledApp[]? apps = null, string[]? history = null,
+            (string Name, string Body)[]? snippets = null, bool snippetsUnavailable = false)
         {
+            Snippets = Snippets.Open(_store.SnippetsPath);
+            foreach (var (name, body) in snippets ?? [])
+            {
+                Snippets.Add(name, body);
+            }
+
             History = History.Open(_store.Path);
             var texts = history ?? [];
             for (var i = 0; i < texts.Length; i++)
@@ -47,7 +58,8 @@ public class LauncherTests
             }
 
             Catalog.Apps = apps ?? [];
-            Launcher = new Launcher(Catalog, History, Clipboard);
+            Launcher = new Launcher(
+                Catalog, History, snippetsUnavailable ? null : Snippets, Clipboard);
         }
 
         /// <summary>
@@ -68,8 +80,19 @@ public class LauncherTests
             Launcher.Confirm();
         }
 
+        /// <summary>
+        /// 最初の状態から、キーワードでスニペットの一覧に入る。
+        /// </summary>
+        public void EnterSnippets()
+        {
+            Launcher.Open();
+            Launcher.SetQuery("sp");
+            Launcher.Confirm();
+        }
+
         public void Dispose()
         {
+            Snippets.Dispose();
             History.Dispose();
             _store.Dispose();
         }
@@ -79,6 +102,8 @@ public class LauncherTests
             LauncherRow.Keyword keyword => $"keyword:{keyword.Value.Word}",
             LauncherRow.App app => $"app:{app.Value.Name}",
             LauncherRow.HistoryEntry entry => $"entry:{entry.Value.Text}",
+            LauncherRow.SnippetEntry snippet => $"snippet:{snippet.Value.Name}",
+            LauncherRow.OpenSnippetManager => "openSnippetManager",
             LauncherRow.CalculationResult result => $"calculation:{result.Value.Value}",
             LauncherRow.CalculationFailure failure => $"calculationFailure:{failure.Problem}",
             _ => throw new ArgumentOutOfRangeException(nameof(row)),
@@ -105,7 +130,7 @@ public class LauncherTests
 
         Assert.Equal(LauncherMode.Root, fixture.Launcher.Mode);
         Assert.Equal("", fixture.Launcher.Query);
-        AssertShown(fixture, "keyword:cb");
+        AssertShown(fixture, "keyword:cb", "keyword:sp");
         Assert.Equal("keyword:cb", fixture.Selected);
         Assert.Null(fixture.Launcher.EmptyReason);
     }
@@ -155,7 +180,7 @@ public class LauncherTests
 
         fixture.Launcher.SetQuery("");
 
-        AssertShown(fixture, "keyword:cb");
+        AssertShown(fixture, "keyword:cb", "keyword:sp");
     }
 
     [Fact]
@@ -455,6 +480,146 @@ public class LauncherTests
         Assert.Equal(LauncherEmptyReason.NoMatch, fixture.Launcher.EmptyReason);
     }
 
+    // スニペットの一覧
+
+    [Fact]
+    public void sp_を確定すると_スニペットの一覧に切り替わり_名前の順に並ぶ()
+    {
+        using var fixture = new Fixture(
+            apps: [App("Notes")], history: ["h"], snippets: [("b", "2"), ("a", "1")]);
+        fixture.Launcher.Open();
+        fixture.Launcher.SetQuery("sp");
+        Assert.Equal("keyword:sp", fixture.Selected);
+
+        Assert.Equal(EnteredMode, fixture.Launcher.Confirm());
+
+        Assert.Equal(LauncherMode.Snippets, fixture.Launcher.Mode);
+        Assert.Equal("", fixture.Launcher.Query);
+        AssertShown(fixture, "snippet:a", "snippet:b");
+        Assert.Equal("snippet:a", fixture.Selected);
+    }
+
+    [Fact]
+    public void スニペットの一覧では_名前と本文で絞られる()
+    {
+        using var fixture = new Fixture(
+            snippets: [("住所", "東京都渋谷区"), ("会社の住所", "東京都港区"), ("1+1", "式")]);
+        fixture.EnterSnippets();
+
+        fixture.Launcher.SetQuery("住所 渋谷");
+        AssertShown(fixture, "snippet:住所");
+
+        fixture.Launcher.SetQuery("1+1");
+        AssertShown(fixture, "snippet:1+1");
+
+        fixture.Launcher.SetQuery("大阪");
+        AssertShown(fixture);
+        Assert.Equal(LauncherEmptyReason.NoMatch, fixture.Launcher.EmptyReason);
+    }
+
+    [Fact]
+    public void スニペットを確定すると_本文がクリップボードに入り_貼り付けることになる()
+    {
+        using var fixture = new Fixture(snippets: [("a", "1"), ("b", "2\r\n\t3")]);
+        fixture.EnterSnippets();
+        fixture.Launcher.SelectNext();
+
+        Assert.Equal(Finished(new LauncherAction.PasteClipboard()), fixture.Launcher.Confirm());
+
+        Assert.Equal("2\r\n\t3", fixture.Clipboard.Text);
+    }
+
+    [Fact]
+    public void 確定したスニペットの本文は_履歴に入らない()
+    {
+        using var fixture = new Fixture(history: ["h"], snippets: [("a", "1")]);
+        fixture.EnterSnippets();
+
+        fixture.Launcher.Confirm();
+
+        Assert.Null(ClipboardCapture.TextToRecord(fixture.Clipboard));
+        Assert.Equal("h", Assert.Single(fixture.History.Entries()).Text);
+    }
+
+    [Fact]
+    public void 履歴の項目と式の結果は_履歴に入る内容としてクリップボードに入る()
+    {
+        using var fixture = new Fixture(history: ["h"]);
+
+        fixture.EnterHistory();
+        fixture.Launcher.Confirm();
+        Assert.Equal("h", ClipboardCapture.TextToRecord(fixture.Clipboard));
+
+        fixture.Launcher.Open();
+        fixture.Launcher.SetQuery("1+1");
+        fixture.Launcher.Confirm();
+        Assert.Equal("2", ClipboardCapture.TextToRecord(fixture.Clipboard));
+    }
+
+    [Fact]
+    public void 本文をクリップボードに入れられないときは_確定しない()
+    {
+        using var fixture = new Fixture(snippets: [("a", "1")]);
+        fixture.EnterSnippets();
+        fixture.Clipboard.IsBusy = true;
+
+        Assert.Equal(Nothing, fixture.Launcher.Confirm());
+
+        Assert.Equal("snippet:a", fixture.Selected);
+    }
+
+    [Fact]
+    public void スニペットが無いときは_管理を開く行だけが並び_確定すると管理を開くことになる()
+    {
+        using var fixture = new Fixture();
+        fixture.EnterSnippets();
+
+        Assert.Equal(LauncherMode.Snippets, fixture.Launcher.Mode);
+        AssertShown(fixture, "openSnippetManager");
+        Assert.Null(fixture.Launcher.EmptyReason);
+
+        fixture.Launcher.SetQuery("a");
+        AssertShown(fixture, "openSnippetManager");
+
+        Assert.Equal(Finished(new LauncherAction.OpenSnippetManager()), fixture.Launcher.Confirm());
+        Assert.Equal(0, fixture.Clipboard.WriteCount);
+    }
+
+    [Fact]
+    public void スニペットを開けなかったときは_使えないことが分かる()
+    {
+        using var fixture = new Fixture(snippetsUnavailable: true);
+        fixture.EnterSnippets();
+
+        Assert.Equal(LauncherMode.Snippets, fixture.Launcher.Mode);
+        AssertShown(fixture);
+        Assert.Equal(LauncherEmptyReason.Unavailable, fixture.Launcher.EmptyReason);
+        Assert.Equal(Nothing, fixture.Launcher.Confirm());
+    }
+
+    [Fact]
+    public void 入り直したスニペットの一覧には_その間の変更が反映される()
+    {
+        using var fixture = new Fixture(snippets: [("a", "1")]);
+        fixture.EnterSnippets();
+
+        fixture.Snippets.Add("b", "2");
+        fixture.EnterSnippets();
+
+        AssertShown(fixture, "snippet:a", "snippet:b");
+    }
+
+    [Fact]
+    public void スニペットの一覧でも_入力が空のときに戻ると_最初の状態になる()
+    {
+        using var fixture = new Fixture(snippets: [("a", "1")]);
+        fixture.EnterSnippets();
+
+        Assert.True(fixture.Launcher.LeaveMode());
+
+        Assert.Equal(LauncherMode.Root, fixture.Launcher.Mode);
+    }
+
     // 戻る・出し直す
 
     [Fact]
@@ -467,7 +632,7 @@ public class LauncherTests
 
         Assert.Equal(LauncherMode.Root, fixture.Launcher.Mode);
         Assert.Equal("", fixture.Launcher.Query);
-        AssertShown(fixture, "keyword:cb");
+        AssertShown(fixture, "keyword:cb", "keyword:sp");
     }
 
     [Fact]
@@ -504,7 +669,7 @@ public class LauncherTests
 
         Assert.Equal(LauncherMode.Root, fixture.Launcher.Mode);
         Assert.Equal("", fixture.Launcher.Query);
-        AssertShown(fixture, "keyword:cb");
+        AssertShown(fixture, "keyword:cb", "keyword:sp");
         Assert.Equal("keyword:cb", fixture.Selected);
     }
 

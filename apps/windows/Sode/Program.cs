@@ -73,16 +73,6 @@ internal static class Program
         // 探している途中で設定が変わると、その探索は前の設定で終わる。終わってから、もう一度探す。
         appFolders.Changed += () => apps.RefreshAsync().ContinueWith(_ => apps.Reload());
 
-        var launcher = new Launcher(apps, history, clipboard);
-        var window = new LauncherWindow(launcher, new AppIcons(), Finish);
-
-        using var messages = new MessageWindow();
-        messages.HotKeyPressed += window.Toggle;
-        messages.ClipboardChanged += () => Record(clipboard, history);
-
-        var hotKey = new HotKeySetting(settings, messages.RegisterHotKey);
-        var settingsWindow = new SettingsWindow(hotKey, appFolders);
-
         // スニペットを開けなくても、履歴は使える。開けない理由は、スニペットを使おうとしたときに伝える。
         SnippetException? snippetsFailure = null;
         Snippets? openedSnippets = null;
@@ -109,6 +99,18 @@ internal static class Program
                 ShowCannotOpenSnippets(SnippetsPath, snippetsFailure);
             }
         }
+
+        var launcher = new Launcher(apps, history, snippets, clipboard);
+        var window = new LauncherWindow(
+            launcher, new AppIcons(),
+            (action, previousWindow) => Finish(action, previousWindow, ShowSnippets));
+
+        using var messages = new MessageWindow();
+        messages.HotKeyPressed += window.Toggle;
+        messages.ClipboardChanged += () => Record(clipboard, history);
+
+        var hotKey = new HotKeySetting(settings, messages.RegisterHotKey);
+        var settingsWindow = new SettingsWindow(hotKey, appFolders);
 
         void Quit()
         {
@@ -168,7 +170,7 @@ internal static class Program
         }
     }
 
-    private static void Finish(LauncherAction action, IntPtr previousWindow)
+    private static void Finish(LauncherAction action, IntPtr previousWindow, Action showSnippets)
     {
         switch (action)
         {
@@ -178,6 +180,10 @@ internal static class Program
 
             case LauncherAction.PasteClipboard:
                 PasteInto(previousWindow);
+                break;
+
+            case LauncherAction.OpenSnippetManager:
+                showSnippets();
                 break;
         }
     }

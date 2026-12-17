@@ -29,5 +29,8 @@ public interface IClipboard
     /// <summary>
     /// 内容を、テキストの <paramref name="text"/> だけに置き換える。置き換えられなかったら <c>false</c>。
     /// </summary>
-    bool TrySetText(string text);
+    /// <param name="excludedFromHistory">
+    /// <c>true</c> にすると、履歴に残さない印（<see cref="ClipboardCapture.ExclusionFormat"/>）を付ける。
+    /// </param>
+    bool TrySetText(string text, bool excludedFromHistory = false);
 }

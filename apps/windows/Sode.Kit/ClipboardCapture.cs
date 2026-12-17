@@ -6,6 +6,15 @@ namespace Sode.Kit;
 public static class ClipboardCapture
 {
     /// <summary>
+    /// 内容を履歴に残さないことを表す、クリップボードの形式。Windows が定める印で、値は問わず、付いていることに意味がある。
+    /// </summary>
+    /// <remarks>
+    /// 付けた内容は、Windows のクリップボードの履歴にも、ほかのデバイスとの同期にも入らない。
+    /// https://learn.microsoft.com/windows/win32/dataxchg/clipboard-formats#cloud-clipboard-and-clipboard-history-formats
+    /// </remarks>
+    public const string ExclusionFormat = "ExcludeClipboardContentFromMonitorProcessing";
+
+    /// <summary>
     /// <paramref name="clipboard"/> の今の内容から、履歴に入れるテキストを返す。入れないときは <c>null</c>。
     /// </summary>
     /// <remarks>
@@ -36,8 +45,7 @@ public static class ClipboardCapture
 
     private static readonly HashSet<string> ExcludedFormats =
     [
-        // Windows が定める印。値は見ず、付いていることで判断する。
-        "ExcludeClipboardContentFromMonitorProcessing",
+        ExclusionFormat,
 
         // 上の印が定まる前から、パスワードマネージャー（KeePass など）が同じ意味で付けている印。
         "Clipboard Viewer Ignore",

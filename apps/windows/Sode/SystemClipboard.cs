@@ -62,11 +62,19 @@ internal sealed class SystemClipboard : IClipboard
         }
     }
 
-    public bool TrySetText(string text)
+    public bool TrySetText(string text, bool excludedFromHistory = false)
     {
         try
         {
-            Clipboard.SetText(text, TextDataFormat.UnicodeText);
+            var data = new DataObject();
+            data.SetText(text, TextDataFormat.UnicodeText);
+            if (excludedFromHistory)
+            {
+                data.SetData(ClipboardCapture.ExclusionFormat, new MemoryStream(new byte[sizeof(uint)]));
+            }
+
+            // copy を true にしないと、sode を終了したときに内容が消える。
+            Clipboard.SetDataObject(data, copy: true);
             return true;
         }
         catch (ExternalException)
