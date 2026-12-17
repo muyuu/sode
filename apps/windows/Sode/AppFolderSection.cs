@@ -137,11 +137,18 @@ internal sealed class AppFolderSection : StackPanel
     }
 
     // 遅いドライブでは確かめるのに時間がかかるので、UI のスレッドの外で確かめる。
-    private static async void ShowWhenUnreadable(TextBlock message, string path)
+    private static void ShowWhenUnreadable(TextBlock message, string path)
     {
-        var readable = await Task.Run(() => AppFolderScan.CanRead(path));
+        Task.Run(() =>
+        {
+            if (AppFolderScan.CanRead(path))
+            {
+                return;
+            }
 
-        message.Visibility = readable ? Visibility.Collapsed : Visibility.Visible;
+            // メッセージ ループが始まる前に呼ばれると、await の続きは UI のスレッドに戻らない。
+            message.Dispatcher.InvokeAsync(() => message.Visibility = Visibility.Visible);
+        });
     }
 
     private void AddFolder()
