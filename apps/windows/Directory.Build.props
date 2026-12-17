@@ -2,5 +2,8 @@
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
+
+    <!-- 配布する 1 つの実行ファイルでも、エラーの記録に行番号が出るようにする。 -->
+    <DebugType>embedded</DebugType>
   </PropertyGroup>
 </Project>

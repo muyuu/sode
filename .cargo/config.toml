@@ -1,0 +1,4 @@
+# 指定しないと、コアの DLL が Visual C++ のランタイム（VCRUNTIME140.dll）を別に要求し、
+# それが入っていないパソコンではアプリが起動しない。
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

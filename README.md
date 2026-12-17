@@ -15,66 +15,23 @@
 
 ## macOS に入れる
 
-macOS 13 以降で動く。ビルドするので、[Xcode](https://apps.apple.com/jp/app/xcode/id497799835) と [Rust](https://rustup.rs) が要る。
+Apple シリコンの Mac で、macOS 13 以降で動く。
 
-1. リポを取得する。
+1. [Sode-macos-arm64.zip](https://github.com/muyuu/sode/releases/latest/download/Sode-macos-arm64.zip) をダウンロードして展開し、`Sode.app` を「アプリケーション」フォルダに入れる。
+2. `Sode.app` を開く。Apple の確認を受けていないアプリなので、警告が出て止まる。警告を閉じ、「システム設定」の「プライバシーとセキュリティ」の下のほうにある「このまま開く」を押す。この操作は、入れた後の 1 回だけでよい。
+3. メニューバーにアイコンが出たら、「システム設定」の「プライバシーとセキュリティ」>「アクセシビリティ」で、「+」から `Sode.app` を追加してオンにする。使っているアプリに貼り付けるために要る。
 
-   ```bash
-   git clone https://github.com/muyuu/sode.git
-   ```
-
-   ```bash
-   cd sode
-   ```
-
-2. ビルドして、`/Applications` に入れる。
-
-   ```bash
-   env DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer apps/macos/install-app.sh
-   ```
-
-3. 起動する。メニューバーにアイコンが出る。
-
-   ```bash
-   open /Applications/Sode.app
-   ```
-
-4. 「システム設定」の「プライバシーとセキュリティ」>「アクセシビリティ」で、「+」から `Sode.app` を追加してオンにする。使っているアプリに貼り付けるために要る。
-
-[macOS 版の使い方](docs/guide/macos.md)に、操作と設定、新しい版への入れ替え方、消し方がある。新しい版に入れ替えても許可が外れないようにするには、[許可を保つ](docs/guide/macos.md#許可を保つ)を見る。
+[macOS 版の使い方](docs/guide/macos.md)に、操作と設定、新しい版への入れ替え方、消し方がある。
 
 ## Windows に入れる
 
-Windows 10 / 11 向け。自動テストだけで確かめていて、実際の画面や貼り付けは未確認。ビルドするので、次のものが要る。
+64 ビット（x64）の Windows 10 / 11 向け。自動テストだけで確かめていて、実際の画面や貼り付けは未確認。
 
-- [Git](https://git-scm.com/downloads/win)
-- [Rust](https://rustup.rs)（MSVC のツールチェーン。rustup の既定）
-- Visual Studio か Build Tools for Visual Studio の「C++ によるデスクトップ開発」
-- [.NET SDK](https://dotnet.microsoft.com/download) 10
+1. [Sode-windows-x64.exe](https://github.com/muyuu/sode/releases/latest/download/Sode-windows-x64.exe) をダウンロードして、決まったフォルダに置く。ほかに入れるものは無い。
+2. 開く。「Windows によって PC が保護されました」と出たら、「詳細情報」>「実行」を押す。署名の無いアプリなので出る。
+3. タスクバーの通知領域に、アイコンが出る。
 
-1. リポを取得する。
-
-   ```powershell
-   git clone https://github.com/muyuu/sode.git
-   ```
-
-   ```powershell
-   cd sode
-   ```
-
-2. ビルドする。初回は数分かかる。
-
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File apps\windows\build.ps1
-   ```
-
-3. 起動する。タスクバーの通知領域にアイコンが出る。
-
-   ```powershell
-   apps\windows\build\Sode.exe
-   ```
-
-操作と設定は、[Windows 版の使い方](docs/guide/windows.md)にある。
+[Windows 版の使い方](docs/guide/windows.md)に、操作と設定、新しい版への入れ替え方、消し方がある。
 
 ## 履歴の扱い
 
@@ -87,7 +44,7 @@ Windows 10 / 11 向け。自動テストだけで確かめていて、実際の�
 
 Issue と Pull Request は、メンテナだけが作成できる。
 
-開発用のドキュメントは、[docs/development.md](docs/development.md) と [docs/architecture.md](docs/architecture.md) にある。
+自分でビルドする方法は [docs/development.md](docs/development.md) に、構成は [docs/architecture.md](docs/architecture.md) にある。
 
 ## ライセンス
 

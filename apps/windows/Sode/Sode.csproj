@@ -14,6 +14,13 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
 
+  <!-- dotnet publish でだけ効く。WPF とコアの DLL も含めないと、実行ファイルの隣に DLL が残る。 -->
+  <PropertyGroup>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+  </PropertyGroup>
+
   <ItemGroup>
     <!-- WPF と同じ名前の型（Application、Clipboard など）が多いので、使うところで名前空間を書く。 -->
     <Using Remove="System.Windows.Forms" />
