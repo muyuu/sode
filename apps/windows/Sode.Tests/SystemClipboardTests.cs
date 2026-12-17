@@ -83,6 +83,7 @@ public class SystemClipboardTests
         Assert.Equal(png, content.Data);
 
         var bitmap = Clipboard.GetImage();
+        Assert.NotNull(bitmap);
         Assert.Equal(3, bitmap.PixelWidth);
         Assert.Equal(2, bitmap.PixelHeight);
     });
