@@ -105,6 +105,10 @@ public final class Launcher {
     /// `rows` が空の理由。空でない間は `nil`。
     public private(set) var emptyReason: EmptyReason?
 
+    /// 最後の `confirm()` で、選ばれている履歴の項目を確定できなかった理由。
+    /// 選択か入力を変えるか、`open()` を呼ぶと `nil` に戻る。
+    public private(set) var confirmationFailure: HistoryPicker.ConfirmationFailure?
+
     private let applications: any ApplicationCatalog
     private let historyPicker: HistoryPicker
     private let snippets: Snippets?
@@ -144,6 +148,7 @@ public final class Launcher {
     /// スニペットが 1 つも無いときは、入力によらず、管理を開く行だけを並べる。
     public func setQuery(_ query: String) {
         self.query = query
+        confirmationFailure = nil
 
         switch mode {
         case .root:
@@ -198,11 +203,13 @@ public final class Launcher {
         guard rows.indices.contains(index) else { return }
 
         selectedIndex = index
+        confirmationFailure = nil
     }
 
     /// 選ばれている行を確定する。行が無いときは、何もせずに `.nothing` を返す。
     ///
-    /// 履歴の項目は、返す前にクリップボードに入り、履歴の先頭に移っている。
+    /// 履歴の項目は、返す前にクリップボードに入り、履歴の先頭に移っている。ファイルがもう無いなど、
+    /// 確定できない項目のときは、何も変えずに `.nothing` を返し、理由が `confirmationFailure` に入る。
     /// スニペットは、返す前に、本文がクリップボードに入っている。履歴には入らない。
     /// 式の結果は、返す前に、桁区切りの無い数でクリップボードに入っている。
     /// 結果を出せない式の行は確定できず、`.nothing` を返す。
@@ -219,7 +226,12 @@ public final class Launcher {
 
         case .entry:
             historyPicker.select(at: selectedIndex)
-            return historyPicker.confirm() == nil ? .nothing : .finished(.pasteClipboard)
+            do {
+                return try historyPicker.confirm() == nil ? .nothing : .finished(.pasteClipboard)
+            } catch {
+                confirmationFailure = error
+                return .nothing
+            }
 
         case .snippet(let snippet):
             pasteboard.setPlainText(snippet.body, excludedFromHistory: true)

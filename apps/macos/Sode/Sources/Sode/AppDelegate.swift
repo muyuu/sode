@@ -34,12 +34,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
-        let monitor = ClipboardMonitor(pasteboard: NSPasteboard.general) { [logger] text in
-            do {
-                try history.add(text: text, copiedAt: Date())
-            } catch {
-                logger.error("履歴に追加できない: \(String(describing: error), privacy: .public)")
-            }
+        let recorder = HistoryRecorder(history: history)
+        let monitor = ClipboardMonitor(pasteboard: NSPasteboard.general) { content in
+            recorder.record(content, copiedAt: Date())
         }
         monitor.start()
         self.monitor = monitor
@@ -54,7 +51,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let launcher = Launcher(
             applications: applications, history: history, snippets: openSnippets(),
             pasteboard: NSPasteboard.general)
-        let launcherPanel = LauncherPanelController(launcher: launcher) { [weak self] action in
+        let launcherPanel = LauncherPanelController(launcher: launcher, history: history) {
+            [weak self] action in
             switch action {
             case .openApplication(let application): self?.open(application)
             case .pasteClipboard: self?.pasteToFrontmostApp()

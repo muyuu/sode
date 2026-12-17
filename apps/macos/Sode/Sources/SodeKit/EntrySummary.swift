@@ -1,3 +1,22 @@
+import Foundation
+
+/// 履歴の項目のファイルを、一覧の 1 行に収めて見せるための要約。
+public struct FilesSummary: Equatable, Sendable {
+    /// フォルダを除いた名前を、並び順に「、」でつなげたもの。先頭の 300 文字まで。
+    public let line: String
+
+    /// ファイルの数。
+    public let count: Int
+
+    public init(of paths: [String]) {
+        // 名前は 1 文字以上あるので、これより後ろの名前は見えない。
+        let names = paths.prefix(EntrySummary.lengthLimit).map { ($0 as NSString).lastPathComponent }
+
+        line = EntrySummary(of: names.joined(separator: "、")).line
+        count = paths.count
+    }
+}
+
 /// 履歴の項目のテキストを、一覧の 1 行に収めて見せるための要約。
 public struct EntrySummary: Equatable, Sendable {
     /// テキストを 1 行につなげたもの。改行を含む空白の並びは空白 1 つになり、前後の空白は落ちる。
@@ -41,7 +60,7 @@ public struct EntrySummary: Equatable, Sendable {
         return line
     }
 
-    private static let lengthLimit = 300
+    fileprivate static let lengthLimit = 300
 }
 
 extension String {

@@ -6,6 +6,7 @@ import SodeKit
 @MainActor
 final class LauncherPanelController: NSObject {
     private let launcher: Launcher
+    private let thumbnails: ImageThumbnails
     private let onFinish: (Launcher.Action) -> Void
 
     private let panel = LauncherPanel(
@@ -16,17 +17,30 @@ final class LauncherPanelController: NSObject {
     private let tableView = NSTableView()
     private let emptyLabel = NSTextField(wrappingLabelWithString: "")
 
+    private let noticeLabel = NSTextField(labelWithString: "")
+    private var noticeRow: NSStackView?
+    private var constraintsWithNotice: [NSLayoutConstraint] = []
+    private var constraintsWithoutNotice: [NSLayoutConstraint] = []
+
     private var outsideClickMonitor: Any?
 
+    /// 履歴の画像の項目には、`history` から読んだ縮小した画像を見せる。
+    ///
     /// `onFinish` は、確定したものがパネルを閉じて行うことを伴うときに、パネルが閉じた後に呼ばれる。
-    init(launcher: Launcher, onFinish: @escaping (Launcher.Action) -> Void) {
+    init(
+        launcher: Launcher, history: History, onFinish: @escaping (Launcher.Action) -> Void
+    ) {
         self.launcher = launcher
+        self.thumbnails = ImageThumbnails(
+            history: history, fittingPixels: ImageCellView.thumbnailPixels)
         self.onFinish = onFinish
 
         super.init()
 
         setUpPanel()
         setUpContent()
+
+        thumbnails.onLoad = { [weak self] id in self?.showLoadedThumbnail(of: id) }
     }
 
     /// 閉じていれば出し、出ていれば何もせずに閉じる。
@@ -71,6 +85,8 @@ final class LauncherPanelController: NSObject {
             self.outsideClickMonitor = nil
         }
 
+        thumbnails.load([])
+
         guard panel.isVisible else { return }
         panel.orderOut(nil)
     }
@@ -78,7 +94,7 @@ final class LauncherPanelController: NSObject {
     private func confirm() {
         switch launcher.confirm() {
         case .nothing:
-            break
+            render()
 
         case .enteredMode:
             searchField.stringValue = ""
@@ -158,11 +174,33 @@ final class LauncherPanelController: NSObject {
         scrollView.hasVerticalScroller = true
         scrollView.drawsBackground = false
 
+        scrollView.contentView.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(listScrolled),
+            name: NSView.boundsDidChangeNotification, object: scrollView.contentView)
+
         emptyLabel.alignment = .center
         emptyLabel.textColor = .secondaryLabelColor
         emptyLabel.font = .systemFont(ofSize: 14)
 
-        for view in [inputRow, separator, scrollView, emptyLabel] {
+        let noticeIcon = NSImageView()
+        noticeIcon.image = NSImage(
+            systemSymbolName: "exclamationmark.triangle.fill", accessibilityDescription: "注意")
+        noticeIcon.contentTintColor = .systemOrange
+        noticeIcon.setContentHuggingPriority(.required, for: .horizontal)
+
+        noticeLabel.font = .systemFont(ofSize: 12)
+        noticeLabel.lineBreakMode = .byTruncatingMiddle
+        noticeLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        let noticeRow = NSStackView(views: [noticeIcon, noticeLabel])
+        noticeRow.orientation = .horizontal
+        noticeRow.alignment = .centerY
+        noticeRow.spacing = 6
+        noticeRow.isHidden = true
+        self.noticeRow = noticeRow
+
+        for view in [inputRow, separator, scrollView, emptyLabel, noticeRow] {
             view.translatesAutoresizingMaskIntoConstraints = false
             background.addSubview(view)
         }
@@ -178,15 +216,27 @@ final class LauncherPanelController: NSObject {
             scrollView.topAnchor.constraint(equalTo: separator.bottomAnchor, constant: 6),
             scrollView.leadingAnchor.constraint(equalTo: background.leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: background.trailingAnchor),
-            scrollView.bottomAnchor.constraint(equalTo: background.bottomAnchor, constant: -6),
+
+            noticeRow.leadingAnchor.constraint(equalTo: background.leadingAnchor, constant: 18),
+            noticeRow.trailingAnchor.constraint(
+                lessThanOrEqualTo: background.trailingAnchor, constant: -18),
+            noticeRow.bottomAnchor.constraint(equalTo: background.bottomAnchor, constant: -10),
 
             emptyLabel.centerYAnchor.constraint(equalTo: scrollView.centerYAnchor),
             emptyLabel.leadingAnchor.constraint(equalTo: background.leadingAnchor, constant: 24),
             emptyLabel.trailingAnchor.constraint(equalTo: background.trailingAnchor, constant: -24),
         ])
+
+        constraintsWithNotice = [
+            scrollView.bottomAnchor.constraint(equalTo: noticeRow.topAnchor, constant: -8)
+        ]
+        constraintsWithoutNotice = [
+            scrollView.bottomAnchor.constraint(equalTo: background.bottomAnchor, constant: -6)
+        ]
+        NSLayoutConstraint.activate(constraintsWithoutNotice)
     }
 
-    /// 状態の印、一覧、空の表示を、`launcher` の今の状態に合わせる。
+    /// 状態の印、一覧、空の表示、確定できない理由を、`launcher` の今の状態に合わせる。
     private func render() {
         let mode = launcher.mode
 
@@ -199,7 +249,13 @@ final class LauncherPanelController: NSObject {
             case .snippets: "スニペットを検索（空のときに ⌫ で戻る）"
             }
 
+        showNotice(launcher.confirmationFailure.map(Self.message))
+
         tableView.reloadData()
+
+        // 一覧の高さと行の位置が決まってからでないと、選んだ行を見える位置まで動かせず、
+        // 見えている行も分からない。
+        panel.contentView?.layoutSubtreeIfNeeded()
 
         if let selectedIndex = launcher.selectedIndex {
             tableView.selectRowIndexes([selectedIndex], byExtendingSelection: false)
@@ -210,13 +266,73 @@ final class LauncherPanelController: NSObject {
             switch (mode, launcher.emptyReason) {
             case (_, nil): ""
             case (.root, _): "一致するアプリはありません"
-            case (.history, .noItems): "履歴はまだありません\nテキストをコピーすると、ここに並びます"
+            case (.history, .noItems): "履歴はまだありません\nコピーすると、ここに並びます"
             case (.history, _): "一致する項目はありません"
             case (.snippets, .unavailable):
                 "スニペットを開けませんでした\nメニューバーの「スニペット…」を選ぶと、理由が出ます"
             case (.snippets, _): "一致するスニペットはありません"
             }
         emptyLabel.isHidden = launcher.emptyReason == nil
+
+        loadVisibleThumbnails()
+    }
+
+    /// 一覧の下に `message` を出す。`nil` のときは、出ているものを消す。
+    private func showNotice(_ message: String?) {
+        guard message != nil || noticeRow?.isHidden == false else { return }
+
+        noticeLabel.stringValue = message ?? ""
+        noticeRow?.isHidden = message == nil
+
+        NSLayoutConstraint.deactivate(
+            message == nil ? constraintsWithNotice : constraintsWithoutNotice)
+        NSLayoutConstraint.activate(
+            message == nil ? constraintsWithoutNotice : constraintsWithNotice)
+    }
+
+    private static func message(of failure: HistoryPicker.ConfirmationFailure) -> String {
+        switch failure {
+        case .imageUnreadable:
+            return "画像を読めないため、貼り付けられません"
+
+        case .filesNotFound(let missing, let total):
+            let name = FilesSummary(of: Array(missing.prefix(1))).line
+            if total == 1 {
+                return "「\(name)」が見つからないため、貼り付けられません"
+            }
+
+            let names = missing.count == 1 ? "「\(name)」" : "「\(name)」など"
+            return "\(total) 件のうち \(missing.count) 件（\(names)）が見つからないため、貼り付けられません"
+        }
+    }
+
+    @objc private func listScrolled() {
+        loadVisibleThumbnails()
+    }
+
+    private func loadVisibleThumbnails() {
+        guard launcher.mode == .history,
+            let visible = Range(tableView.rows(in: tableView.visibleRect))
+        else {
+            thumbnails.load([])
+            return
+        }
+
+        let rows = launcher.rows[visible.clamped(to: launcher.rows.indices)]
+        thumbnails.load(
+            rows.compactMap { row in
+                guard case .entry(let entry) = row, case .image = entry.content else { return nil }
+                return entry.id
+            })
+    }
+
+    private func showLoadedThumbnail(of id: EntryId) {
+        tableView.enumerateAvailableRowViews { rowView, _ in
+            guard let cell = rowView.view(atColumn: 0) as? ImageCellView, cell.entryID == id
+            else { return }
+
+            cell.showThumbnail(thumbnails.thumbnail(for: id))
+        }
     }
 
     /// 状態の印と、その状態に入るキーワードの行に出す名前。
@@ -308,9 +424,24 @@ extension LauncherPanelController: NSTableViewDataSource, NSTableViewDelegate {
             return cell
 
         case .entry(let entry):
-            let cell: EntryCellView = reusableCell(in: tableView)
-            cell.show(EntrySummary(of: entry.text))
-            return cell
+            switch entry.content {
+            case .text(let text):
+                let cell: EntryCellView = reusableCell(in: tableView)
+                cell.show(EntrySummary(of: text))
+                return cell
+
+            case .image(let width, let height, _):
+                let cell: ImageCellView = reusableCell(in: tableView)
+                cell.show(
+                    entry.id, width: width, height: height,
+                    thumbnail: thumbnails.thumbnail(for: entry.id))
+                return cell
+
+            case .files(let paths):
+                let cell: FilesCellView = reusableCell(in: tableView)
+                cell.show(FilesSummary(of: paths))
+                return cell
+            }
 
         case .snippet(let snippet):
             let cell: SnippetCellView = reusableCell(in: tableView)
@@ -332,6 +463,14 @@ extension LauncherPanelController: NSTableViewDataSource, NSTableViewDelegate {
             cell.show(expression: launcher.query, failure: Self.message(of: failure))
             return cell
         }
+    }
+
+    func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
+        if case .entry(let entry) = launcher.rows[row], case .image = entry.content {
+            return ImageCellView.height
+        }
+
+        return tableView.rowHeight
     }
 
     private static func message(of failure: Launcher.CalculationFailure) -> String {
@@ -674,7 +813,7 @@ private final class SnippetCellView: RowCellView {
     }
 }
 
-/// 履歴の 1 項目を 1 行で見せる。複数行のテキストには行数を添える。
+/// 履歴のテキストの項目を 1 行で見せる。複数行のテキストには行数を添える。
 private final class EntryCellView: RowCellView {
     private let lineLabel = NSTextField(labelWithString: "")
     private let lineCountLabel = NSTextField(labelWithString: "")
@@ -725,5 +864,145 @@ private final class EntryCellView: RowCellView {
             }
         lineCountLabel.textColor =
             isSelected ? .alternateSelectedControlTextColor : .secondaryLabelColor
+    }
+}
+
+/// 履歴の画像の項目の、縮小した画像と大きさ。
+private final class ImageCellView: RowCellView {
+    static let height: CGFloat = 44
+
+    private static let thumbnailSize = NSSize(width: 72, height: 36)
+
+    /// 縮小した画像に要るピクセル数。どのディスプレイに出しても足りるように、Retina に合わせる。
+    static let thumbnailPixels = CGSize(
+        width: thumbnailSize.width * thumbnailScale, height: thumbnailSize.height * thumbnailScale)
+
+    private static let thumbnailScale: CGFloat = 2
+
+    private(set) var entryID: EntryId?
+
+    private let frameBox = NSBox()
+    private let thumbnailView = NSImageView()
+    private let sizeLabel = NSTextField(labelWithString: "")
+
+    required init() {
+        super.init()
+
+        // 白い画像や透明な画像でも、どこまでが画像の場所かが分かるようにする。
+        frameBox.boxType = .custom
+        frameBox.titlePosition = .noTitle
+        frameBox.borderWidth = 0
+        frameBox.cornerRadius = 4
+        frameBox.contentViewMargins = .zero
+        frameBox.fillColor = .quaternaryLabelColor
+
+        thumbnailView.imageScaling = .scaleProportionallyDown
+        thumbnailView.contentTintColor = .secondaryLabelColor
+
+        sizeLabel.font = .monospacedDigitSystemFont(ofSize: 13, weight: .regular)
+
+        for view in [frameBox, thumbnailView, sizeLabel] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(view)
+        }
+        NSLayoutConstraint.activate([
+            frameBox.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
+            frameBox.centerYAnchor.constraint(equalTo: centerYAnchor),
+            frameBox.widthAnchor.constraint(equalToConstant: Self.thumbnailSize.width),
+            frameBox.heightAnchor.constraint(equalToConstant: Self.thumbnailSize.height),
+
+            thumbnailView.leadingAnchor.constraint(equalTo: frameBox.leadingAnchor),
+            thumbnailView.trailingAnchor.constraint(equalTo: frameBox.trailingAnchor),
+            thumbnailView.topAnchor.constraint(equalTo: frameBox.topAnchor),
+            thumbnailView.bottomAnchor.constraint(equalTo: frameBox.bottomAnchor),
+
+            sizeLabel.leadingAnchor.constraint(equalTo: frameBox.trailingAnchor, constant: 10),
+            sizeLabel.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -4),
+            sizeLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
+        ])
+    }
+
+    /// `thumbnail` は、まだ読めていないときに `nil` を渡す。読めたら `showThumbnail(_:)` で見せる。
+    func show(_ id: EntryId, width: UInt32, height: UInt32, thumbnail: CGImage?) {
+        entryID = id
+        sizeLabel.stringValue = "\(width)×\(height)"
+
+        showThumbnail(thumbnail)
+        updateColors()
+    }
+
+    func showThumbnail(_ thumbnail: CGImage?) {
+        thumbnailView.image =
+            if let thumbnail {
+                NSImage(
+                    cgImage: thumbnail,
+                    size: NSSize(
+                        width: CGFloat(thumbnail.width) / Self.thumbnailScale,
+                        height: CGFloat(thumbnail.height) / Self.thumbnailScale))
+            } else {
+                NSImage(systemSymbolName: "photo", accessibilityDescription: "画像")
+            }
+    }
+
+    override func updateColors() {
+        sizeLabel.textColor = isSelected ? .alternateSelectedControlTextColor : .labelColor
+    }
+}
+
+/// 履歴のファイルの項目の、ファイルの名前。複数のときは件数を添える。
+private final class FilesCellView: RowCellView {
+    private let iconView = NSImageView()
+    private let namesLabel = NSTextField(labelWithString: "")
+    private let countLabel = NSTextField(labelWithString: "")
+
+    required init() {
+        super.init()
+
+        iconView.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 14, weight: .regular)
+
+        namesLabel.font = .systemFont(ofSize: 13)
+        namesLabel.lineBreakMode = .byTruncatingTail
+        namesLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        countLabel.font = .systemFont(ofSize: 11)
+        countLabel.setContentHuggingPriority(.required, for: .horizontal)
+        countLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        for view in [iconView, namesLabel, countLabel] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(view)
+        }
+        NSLayoutConstraint.activate([
+            iconView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
+            iconView.centerYAnchor.constraint(equalTo: centerYAnchor),
+            iconView.widthAnchor.constraint(equalToConstant: 22),
+            iconView.heightAnchor.constraint(equalToConstant: 22),
+
+            namesLabel.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 6),
+            namesLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
+
+            countLabel.leadingAnchor.constraint(equalTo: namesLabel.trailingAnchor, constant: 8),
+            countLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
+            countLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
+        ])
+    }
+
+    func show(_ summary: FilesSummary) {
+        let hasMany = summary.count > 1
+
+        iconView.image = NSImage(
+            systemSymbolName: hasMany ? "doc.on.doc" : "doc", accessibilityDescription: "ファイル")
+        namesLabel.stringValue = summary.line
+        countLabel.stringValue = hasMany ? "\(summary.count) 件" : ""
+
+        updateColors()
+    }
+
+    override func updateColors() {
+        let quiet: NSColor = isSelected ? .alternateSelectedControlTextColor : .secondaryLabelColor
+
+        iconView.contentTintColor = quiet
+        namesLabel.textColor = isSelected ? .alternateSelectedControlTextColor : .labelColor
+        countLabel.textColor = quiet
     }
 }
