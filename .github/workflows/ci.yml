@@ -5,11 +5,11 @@ on:
   push:
     branches: [main]
     paths-ignore: ["**.md", "docs/**"]
-  pull_request:
-    paths-ignore: ["**.md", "docs/**"]
+  workflow_call:
 
+# 呼び出されたときの github.workflow は、呼び出した側の名前になる。使うと、同時に呼ばれた CI どうしが取り消し合う。
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: core-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

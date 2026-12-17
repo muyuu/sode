@@ -1,0 +1,77 @@
+name: PR
+
+# PR の変更に応じた CI を実行し、結果を required にまとめる。main は required だけを必須にする。
+# 実行しないことのある CI を必須にすると、実行されない PR が、結果を待ち続けてマージできない。
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: pr-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+
+    outputs:
+      core: ${{ steps.changes.outputs.core }}
+      macos: ${{ steps.changes.outputs.macos }}
+      windows: ${{ steps.changes.outputs.windows }}
+      package: ${{ steps.changes.outputs.package }}
+
+    steps:
+      # コアのインターフェイスを変えてアプリが壊れたことは、その OS でしか分からない。
+      # macOS と Windows の CI は時間がかかるので、関わる変更のときだけ実行する。
+      - id: changes
+        run: |
+          files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" \
+            --jq '.[] | .filename, (.previous_filename // empty)' | grep -vE '\.md$|^docs/' || true)
+          echo "$files"
+
+          changed() {
+            if grep -qE "$2" <<< "$files"; then result=true; else result=false; fi
+            echo "$1=$result" | tee -a "$GITHUB_OUTPUT"
+          }
+
+          shared='^(core|tools|\.cargo)/|^Cargo\.(toml|lock)$|^\.github/workflows/pr\.yml$'
+          changed core '.'
+          changed macos "$shared|^apps/macos/|^\.github/workflows/macos\.yml$"
+          changed windows "$shared|^apps/windows/|^global\.json$|^\.github/workflows/windows\.yml$"
+          changed package '^\.cargo/|^\.github/workflows/(package|release)\.yml$|^apps/macos/build-app\.sh$|^apps/windows/(publish\.ps1|Directory\.Build\.props|Sode/Sode\.csproj)$'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+
+  core:
+    needs: changes
+    if: needs.changes.outputs.core == 'true'
+    uses: ./.github/workflows/ci.yml
+
+  macos:
+    needs: changes
+    if: needs.changes.outputs.macos == 'true'
+    uses: ./.github/workflows/macos.yml
+
+  windows:
+    needs: changes
+    if: needs.changes.outputs.windows == 'true'
+    uses: ./.github/workflows/windows.yml
+
+  package:
+    needs: changes
+    if: needs.changes.outputs.package == 'true'
+    uses: ./.github/workflows/package.yml
+
+  required:
+    needs: [changes, core, macos, windows, package]
+    # 付けないと、失敗したときに飛ばされる。飛ばされた検査は、成功として扱われる。
+    if: always()
+    runs-on: ubuntu-latest
+
+    steps:
+      - run: exit 1
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')

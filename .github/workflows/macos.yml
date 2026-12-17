@@ -5,20 +5,11 @@ on:
   push:
     branches: [main]
     paths-ignore: ["**.md", "docs/**"]
+  workflow_call:
 
-  # コアのインターフェイスを変えて Swift 側が壊れたことは、macOS でしか分からない。
-  # macOS の CI は時間がかかるので、PR では macOS アプリに関わる変更のときだけ実行する。
-  pull_request:
-    paths:
-      - "core/**"
-      - "apps/macos/**"
-      - "tools/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - ".github/workflows/macos.yml"
-
+# 呼び出されたときの github.workflow は、呼び出した側の名前になる。使うと、同時に呼ばれた CI どうしが取り消し合う。
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: macos-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

@@ -5,21 +5,11 @@ on:
   push:
     branches: [main]
     paths-ignore: ["**.md", "docs/**"]
+  workflow_call:
 
-  # コアのインターフェイスを変えて C# 側が壊れたことは、Windows でしか分からない。
-  # Windows の CI は時間がかかるので、PR では Windows アプリに関わる変更のときだけ実行する。
-  pull_request:
-    paths:
-      - "core/**"
-      - "apps/windows/**"
-      - "tools/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "global.json"
-      - ".github/workflows/windows.yml"
-
+# 呼び出されたときの github.workflow は、呼び出した側の名前になる。使うと、同時に呼ばれた CI どうしが取り消し合う。
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: windows-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
