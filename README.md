@@ -88,3 +88,7 @@ Windows 10 / 11 向け。自動テストだけで確かめていて、実際の�
 Issue と Pull Request は、メンテナだけが作成できる。
 
 開発用のドキュメントは、[docs/development.md](docs/development.md) と [docs/architecture.md](docs/architecture.md) にある。
+
+## ライセンス
+
+[MIT](LICENSE)
