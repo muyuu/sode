@@ -34,6 +34,47 @@ public class InstalledAppsTests
     }
 
     [Fact]
+    public async Task 識別子の大文字と小文字だけが違うアプリは_1_つにまとめる()
+    {
+        var apps = new InstalledApps(() => [new(@"C:\Tools\a.lnk", "First"), new(@"c:\tools\A.LNK", "Second")]);
+
+        await apps.RefreshAsync();
+
+        Assert.Equal(new[] { "First" }, Names(apps));
+    }
+
+    [Fact]
+    public async Task 同じ実行ファイルを引数なしで起動するアプリは_先に見つかった_1_つにまとめる()
+    {
+        var apps = new InstalledApps(() =>
+        [
+            new(@"shell:AppsFolder\Editor", "Editor", @"C:\Program Files\Editor\editor.exe"),
+            new(@"D:\Tools\editor.lnk", "editor", @"c:\program files\editor\EDITOR.EXE"),
+            new(@"C:\Program Files\Editor\editor.exe", "editor", @"C:\Program Files\Editor\editor.exe"),
+            new(@"D:\Tools\other.exe", "other", @"D:\Tools\other.exe"),
+        ]);
+
+        await apps.RefreshAsync();
+
+        Assert.Equal(new[] { "Editor", "other" }, Names(apps));
+    }
+
+    [Fact]
+    public async Task 起動するものが分からないアプリは_まとめない()
+    {
+        var apps = new InstalledApps(() =>
+        [
+            new(@"shell:AppsFolder\Browser", "Browser", @"C:\Browser\browser.exe"),
+            new(@"shell:AppsFolder\Browser.Mail", "Mail"),
+            new(@"D:\Tools\profile.lnk", "profile"),
+        ]);
+
+        await apps.RefreshAsync();
+
+        Assert.Equal(new[] { "Browser", "Mail", "profile" }, Names(apps));
+    }
+
+    [Fact]
     public async Task 探し直すたびに_そのときのアプリに置き換わる()
     {
         IReadOnlyList<InstalledApp> installed = [new("a", "Notes")];
