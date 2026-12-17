@@ -17,12 +17,12 @@ public class SettingsWindowTests
         {
             var shown = StaThread.Run(() =>
             {
-                var appFolders = new AppFolderSetting(
-                    new SettingsStore(Path.Combine(directory.FullName, "settings.json")));
+                var settings = new SettingsStore(Path.Combine(directory.FullName, "settings.json"));
+                var appFolders = new AppFolderSetting(settings);
                 appFolders.Add(directory.FullName);
                 appFolders.Add(Path.Combine(directory.FullName, "missing"));
 
-                var window = new SettingsWindow(appFolders);
+                var window = new SettingsWindow(new HotKeySetting(settings, _ => null), appFolders);
                 RunMessageLoop(TimeSpan.FromSeconds(2));
 
                 return Texts(window).Count(text => text.Contains("無いか、読めません"));

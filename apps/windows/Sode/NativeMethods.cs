@@ -10,14 +10,13 @@ internal static class NativeMethods
     /// <summary>メッセージだけを受けるウインドウの親。</summary>
     public static readonly IntPtr HWND_MESSAGE = new(-3);
 
-    public const uint MOD_ALT = 0x0001;
-
     /// <summary>キーを押し続けている間、ホットキーを繰り返し知らせない。</summary>
     public const uint MOD_NOREPEAT = 0x4000;
 
     public const ushort VK_CONTROL = 0x11;
-    public const ushort VK_SPACE = 0x20;
     public const ushort VK_V = 0x56;
+
+    public const uint MAPVK_VK_TO_CHAR = 2;
 
     public const uint INPUT_KEYBOARD = 1;
     public const uint KEYEVENTF_KEYUP = 0x0002;
@@ -107,6 +106,9 @@ internal static class NativeMethods
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool UnregisterHotKey(IntPtr window, int id);
+
+    [DllImport("user32.dll", EntryPoint = "MapVirtualKeyW")]
+    public static extern uint MapVirtualKey(uint code, uint mapType);
 
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
