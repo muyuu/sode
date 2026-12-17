@@ -1,12 +1,13 @@
 name: Windows
 
 on:
+  workflow_dispatch:
   push:
     branches: [main]
     paths-ignore: ["**.md", "docs/**"]
 
   # コアのインターフェイスを変えて C# 側が壊れたことは、Windows でしか分からない。
-  # Windows のランナーは割高なので、PR では Windows アプリに関わる変更のときだけ実行する。
+  # Windows の CI は時間がかかるので、PR では Windows アプリに関わる変更のときだけ実行する。
   pull_request:
     paths:
       - "core/**"
