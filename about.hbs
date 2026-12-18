@@ -1,0 +1,79 @@
+# sode が含むソフトウェアのライセンス
+
+sode の配布物は、次のソフトウェアを含む。sode 自身のライセンスは、リポジトリの [LICENSE](https://github.com/muyuu/sode/blob/main/LICENSE) にある。
+
+## Rust のクレート
+
+コアのライブラリに組み込まれている。
+
+{{#each overview}}
+- {{name}}（{{count}}）
+{{/each}}
+
+{{#each licenses}}
+### {{name}}
+
+使っているクレート:
+
+{{#each used_by}}
+- [{{crate.name}} {{crate.version}}]({{#if crate.repository}}{{crate.repository}}{{else}}https://crates.io/crates/{{crate.name}}{{/if}})
+{{/each}}
+
+```
+{{{text}}}
+```
+
+{{/each}}
+## SQLite
+
+コアのライブラリに組み込まれている（libsqlite3-sys の `bundled`）。SQLite はパブリック ドメインに置かれている。
+
+- https://sqlite.org/copyright.html
+
+## UniFFI が生成したコード
+
+コアを Swift と C# から呼ぶためのコードは、次の生成器で作っている。生成器のテンプレートは Mozilla Public License 2.0 で、その本文は上の「Mozilla Public License 2.0」にある。
+
+- [UniFFI](https://github.com/mozilla/uniffi-rs)（Swift）
+- [uniffi-bindgen-cs](https://github.com/NordSecurity/uniffi-bindgen-cs)（C#）
+
+## Rust の標準ライブラリ
+
+コアのライブラリに組み込まれている。MIT License と Apache License 2.0 のどちらかで使える。
+
+- https://github.com/rust-lang/rust/blob/master/COPYRIGHT
+
+## .NET（Windows 版）
+
+Windows 版の実行ファイルは、.NET のランタイムと WPF を含む。
+
+```
+The MIT License (MIT)
+
+Copyright (c) .NET Foundation and Contributors
+
+All rights reserved.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+.NET が含むほかのソフトウェアのライセンスは、次にある。
+
+- https://github.com/dotnet/runtime/blob/main/THIRD-PARTY-NOTICES.TXT
+- https://github.com/dotnet/wpf/blob/main/THIRD-PARTY-NOTICES.TXT

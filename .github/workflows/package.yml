@@ -26,16 +26,44 @@ jobs:
             exit 1
           fi
 
+  notices:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about@0.9.3
+
+      # 設定は about.toml、テンプレートは about.hbs。許していないライセンスの依存があると、ここで落ちる。
+      - run: >
+          cargo about generate --manifest-path core/Cargo.toml --config about.toml
+          --locked --fail --output-file THIRD-PARTY-NOTICES.md about.hbs
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: notices
+          path: THIRD-PARTY-NOTICES.md
+          if-no-files-found: error
+
   macos:
-    needs: version
+    needs: [version, notices]
     runs-on: macos-latest
 
     steps:
       - uses: actions/checkout@v7
 
+      - uses: actions/download-artifact@v8
+        with:
+          name: notices
+          path: ${{ runner.temp }}/notices
+
       - run: apps/macos/generate-bindings.sh
 
       - run: apps/macos/build-app.sh
+        env:
+          SODE_THIRD_PARTY_NOTICES: ${{ runner.temp }}/notices/THIRD-PARTY-NOTICES.md
 
       # zip コマンドと違い、ditto は署名に要る情報を落とさない。
       - run: ditto -c -k --keepParent apps/macos/build/Sode.app Sode-macos-arm64.zip
@@ -47,6 +75,7 @@ jobs:
 
           codesign --verify --strict "$app"
           test "$(lipo -archs "$app/Contents/MacOS/Sode")" = arm64
+          test -s "$app/Contents/Resources/THIRD-PARTY-NOTICES.md"
 
           "$app/Contents/MacOS/Sode" &
           sleep 10
