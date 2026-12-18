@@ -3,8 +3,10 @@
 # 先に generate-bindings.sh でバインディングを生成しておく。
 #
 # 環境変数
-#   SODE_CODESIGN_IDENTITY  署名に使う、キーチェーンの証明書の名前。
-#                           同じ証明書で署名した版どうしは、アクセシビリティの許可を引き継ぐ。
+#   SODE_CODESIGN_IDENTITY    署名に使う、キーチェーンの証明書の名前。
+#                             同じ証明書で署名した版どうしは、アクセシビリティの許可を引き継ぐ。
+#   SODE_THIRD_PARTY_NOTICES  アプリに入れる、含むソフトウェアのライセンス表記のファイル。
+#                             配布するときに指定する。無いときは入れない。
 
 set -eu
 
@@ -29,6 +31,12 @@ cp "$bin/Sode" "$app/Contents/MacOS/Sode"
 cp "$package/Info.plist" "$app/Contents/Info.plist"
 plutil -replace CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
 plutil -replace CFBundleVersion -string "$version" "$app/Contents/Info.plist"
+
+# 署名した後にファイルを足すと、署名が壊れる。
+if [ -n "${SODE_THIRD_PARTY_NOTICES:-}" ]; then
+  mkdir -p "$app/Contents/Resources"
+  cp "$SODE_THIRD_PARTY_NOTICES" "$app/Contents/Resources/THIRD-PARTY-NOTICES.md"
+fi
 
 # Apple シリコンの Mac は、署名の無いコードを実行しない。証明書の指定が無いときは、
 # ビルドした Mac で動かすための、証明書を使わない署名を付ける。
