@@ -59,6 +59,11 @@ internal static class Program
         // ウインドウを閉じても終わらない。終わるのは、メニューの「sode を終了」。
         var application = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
 
+        // ライトとダーク、アクセントカラーを OS に合わせ、設定を変えたときにも追いつかせる。
+#pragma warning disable WPF0001 // .NET では試験的な API とされている。
+        application.ThemeMode = ThemeMode.System;
+#pragma warning restore WPF0001
+
         var clipboard = new SystemClipboard();
 
         var settings = new SettingsStore(SettingsPath);

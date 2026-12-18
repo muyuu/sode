@@ -1,7 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
-using System.Windows.Media;
 using Sode.Kit;
 
 namespace Sode;
@@ -32,15 +31,16 @@ internal sealed class HotKeySection : StackPanel
             FontSize = 16,
             FontWeight = FontWeights.SemiBold,
         });
-        Children.Add(new TextBlock
+        var note = new TextBlock
         {
             Text =
                 "欄を押してから、使いたいキーの組み合わせを押します。Ctrl、Alt、Win のどれかを含めます。"
                 + "押しても欄に入らない組み合わせは、Windows か他のアプリが使っています。",
             TextWrapping = TextWrapping.Wrap,
-            Foreground = Brushes.DimGray,
             Margin = new Thickness(0, 4, 0, 12),
-        });
+        };
+        note.SetResourceReference(TextBlock.ForegroundProperty, ThemeBrush.QuietText);
+        Children.Add(note);
 
         _field.MinWidth = 220;
         _field.Padding = new Thickness(12, 6, 12, 6);
@@ -64,7 +64,7 @@ internal sealed class HotKeySection : StackPanel
         Children.Add(controls);
 
         _message.TextWrapping = TextWrapping.Wrap;
-        _message.Foreground = Brushes.Firebrick;
+        _message.SetResourceReference(TextBlock.ForegroundProperty, ThemeBrush.CriticalText);
         _message.Margin = new Thickness(0, 8, 0, 0);
         Children.Add(_message);
 
