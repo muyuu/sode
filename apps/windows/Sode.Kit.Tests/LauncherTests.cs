@@ -124,6 +124,7 @@ public class LauncherTests
             LauncherRow.OpenSnippetManager => "openSnippetManager",
             LauncherRow.CalculationResult result => $"calculation:{result.Value.Value}",
             LauncherRow.CalculationFailure failure => $"calculationFailure:{failure.Problem}",
+            LauncherRow.Command command => $"system:{command.Value.Name()}",
             _ => throw new ArgumentOutOfRangeException(nameof(row)),
         };
     }
@@ -334,6 +335,72 @@ public class LauncherTests
             AssertShown(fixture, "app:Notes", "app:Keynote");
             Assert.Equal(Finished(new LauncherAction.OpenApp(notes)), fixture.Launcher.Confirm());
         }
+    }
+
+    // OS の操作
+
+    [Fact]
+    public void OS_の操作は_名前に一致するとアプリと並ぶ()
+    {
+        using var fixture = new Fixture(apps: [App("Sleep Cycle"), App("Notes")]);
+        fixture.Launcher.Open();
+
+        fixture.Launcher.SetQuery("スリ");
+        AssertShown(fixture, "system:スリープ");
+
+        fixture.Launcher.SetQuery("sleep");
+        AssertShown(fixture, "app:Sleep Cycle", "system:スリープ");
+    }
+
+    [Fact]
+    public void 入力が空のときは_OS_の操作は並ばない()
+    {
+        using var fixture = new Fixture();
+
+        fixture.Launcher.Open();
+
+        AssertShown(fixture, "keyword:cb", "keyword:sp");
+    }
+
+    [Fact]
+    public void OS_の操作を確定すると_閉じてその操作を行うことになる()
+    {
+        using var fixture = new Fixture();
+        fixture.Launcher.Open();
+        fixture.Launcher.SetQuery("sleep");
+
+        Assert.Equal(
+            Finished(new LauncherAction.Perform(SystemCommand.Sleep)), fixture.Launcher.Confirm());
+        Assert.Equal(0, fixture.Clipboard.WriteCount);
+    }
+
+    [Fact]
+    public void 確定した_OS_の操作は_次から上に並ぶ()
+    {
+        using var fixture = new Fixture(apps: [App("Sleep Cycle")]);
+        fixture.Launcher.Open();
+        fixture.Launcher.SetQuery("sl");
+        AssertShown(fixture, "app:Sleep Cycle", "system:スリープ");
+
+        fixture.Launcher.SelectNext();
+        fixture.Launcher.Confirm();
+        fixture.Launcher.Open();
+        fixture.Launcher.SetQuery("sl");
+
+        AssertShown(fixture, "system:スリープ", "app:Sleep Cycle");
+    }
+
+    [Fact]
+    public void 開いた記録を使えないときも_OS_の操作は名前で並び_行える()
+    {
+        using var fixture = new Fixture(appUsageUnavailable: true);
+        fixture.Launcher.Open();
+
+        fixture.Launcher.SetQuery("sleep");
+
+        AssertShown(fixture, "system:スリープ");
+        Assert.Equal(
+            Finished(new LauncherAction.Perform(SystemCommand.Sleep)), fixture.Launcher.Confirm());
     }
 
     // キーワード

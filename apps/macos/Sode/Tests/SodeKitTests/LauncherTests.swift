@@ -95,6 +95,7 @@ private final class Fixture {
         case .entry(let entry): "entry:\(entry.text)"
         case .calculation(let calculation): "calculation:\(calculation.value)"
         case .calculationFailure(let failure): "calculationFailure:\(failure)"
+        case .systemCommand(let command): "system:\(command.name)"
         }
     }
 }
@@ -272,6 +273,65 @@ private final class Fixture {
         #expect(fixture.shown == ["app:Notes", "app:Emacs"])
         #expect(fixture.launcher.confirm() == .finished(.openApplication(notes)))
     }
+}
+
+// MARK: OS の操作
+
+@MainActor
+@Test func OS_の操作は_名前に一致するとアプリと並ぶ() throws {
+    let fixture = try Fixture(apps: [app("Sleep Cycle"), app("Notes")])
+    fixture.launcher.open()
+
+    fixture.launcher.setQuery("スリ")
+    #expect(fixture.shown == ["system:スリープ"])
+
+    fixture.launcher.setQuery("sleep")
+    #expect(fixture.shown == ["app:Sleep Cycle", "system:スリープ"])
+}
+
+@MainActor
+@Test func 入力が空のときは_OS_の操作は並ばない() throws {
+    let fixture = try Fixture()
+
+    fixture.launcher.open()
+
+    #expect(fixture.shown == ["keyword:cb", "keyword:sp"])
+}
+
+@MainActor
+@Test func OS_の操作を確定すると_閉じてその操作を行うことになる() throws {
+    let fixture = try Fixture()
+    fixture.launcher.open()
+    fixture.launcher.setQuery("sleep")
+
+    #expect(fixture.launcher.confirm() == .finished(.perform(.sleep)))
+    #expect(fixture.pasteboard.changeCount == 0)
+}
+
+@MainActor
+@Test func 確定した_OS_の操作は_次から上に並ぶ() throws {
+    let fixture = try Fixture(apps: [app("Sleep Cycle")])
+    fixture.launcher.open()
+    fixture.launcher.setQuery("sl")
+    #expect(fixture.shown == ["app:Sleep Cycle", "system:スリープ"])
+
+    fixture.launcher.selectNext()
+    _ = fixture.launcher.confirm()
+    fixture.launcher.open()
+    fixture.launcher.setQuery("sl")
+
+    #expect(fixture.shown == ["system:スリープ", "app:Sleep Cycle"])
+}
+
+@MainActor
+@Test func 開いた記録を使えないときも_OS_の操作は名前で並び_行える() throws {
+    let fixture = try Fixture(hasAppUsage: false)
+    fixture.launcher.open()
+
+    fixture.launcher.setQuery("sleep")
+
+    #expect(fixture.shown == ["system:スリープ"])
+    #expect(fixture.launcher.confirm() == .finished(.perform(.sleep)))
 }
 
 // MARK: キーワード

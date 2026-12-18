@@ -215,6 +215,28 @@ internal static class Program
             case LauncherAction.OpenSnippetManager:
                 showSnippets();
                 break;
+
+            case LauncherAction.Perform perform:
+                Perform(perform.Command);
+                break;
+        }
+    }
+
+    /// <summary>
+    /// OS の操作を行う。行えないときは、理由を表示する。
+    /// </summary>
+    private static void Perform(SystemCommand command)
+    {
+        try
+        {
+            SystemControl.Perform(command);
+        }
+        catch (Win32Exception error)
+        {
+            Trace.TraceError($"{command.Name()}できない: {error}");
+            MessageBox.Show(
+                error.Message, $"{command.Name()}できませんでした", MessageBoxButton.OK,
+                MessageBoxImage.Warning);
         }
     }
 
