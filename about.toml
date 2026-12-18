@@ -1,0 +1,22 @@
+# 配布物のライセンス表記（THIRD-PARTY-NOTICES.md）を作る cargo about の設定。
+# 表記は配布物を作るときに生成する。テンプレートは about.hbs。
+
+# ここに無いライセンスの依存が入ると、生成が失敗する。足す前に、配布してよいかを確かめる。
+accepted = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "MIT",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Zlib",
+]
+
+# 配布するのは、この 2 つのコアのライブラリだけ。
+targets = ["aarch64-apple-darwin", "x86_64-pc-windows-msvc"]
+
+# ビルドのときにだけ動くものは、配布物に入らない。
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+
+# sode 自身のクレート。sode のライセンスは、表記とは別に LICENSE にある。
+private = { ignore = true }
