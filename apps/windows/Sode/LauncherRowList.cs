@@ -64,6 +64,10 @@ internal sealed class LauncherRowList : ListBox
             }
         };
 
+        // テーマの見た目は型ごとに当たり、継承した型には当たらない。当たらないと、古い既定の白い背景になり、
+        // ダークのときの明るい文字が読めなくなる。
+        SetResourceReference(StyleProperty, typeof(ListBox));
+
         BorderThickness = new Thickness(0);
         HorizontalContentAlignment = HorizontalAlignment.Stretch;
         Focusable = false;
