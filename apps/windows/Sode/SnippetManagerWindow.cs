@@ -47,7 +47,7 @@ internal sealed class SnippetManagerWindow : ResidentWindow
         SetUpEditor();
 
         _empty.Text = "スニペットはまだありません\n左下の ＋ を押すと、追加できます";
-        _empty.Foreground = Brushes.DimGray;
+        _empty.SetResourceReference(TextBlock.ForegroundProperty, ThemeBrush.QuietText);
         _empty.TextAlignment = TextAlignment.Center;
         _empty.TextWrapping = TextWrapping.Wrap;
         _empty.HorizontalAlignment = HorizontalAlignment.Center;
@@ -107,12 +107,14 @@ internal sealed class SnippetManagerWindow : ResidentWindow
         panel.Children.Add(buttons);
         panel.Children.Add(_list);
 
-        return new Border
+        var sidebar = new Border
         {
-            BorderBrush = Brushes.LightGray,
             BorderThickness = new Thickness(0, 0, 1, 0),
             Child = panel,
         };
+        sidebar.SetResourceReference(Border.BorderBrushProperty, ThemeBrush.Divider);
+
+        return sidebar;
     }
 
     private static void SetUpListButton(Button button, string symbol, string description)
@@ -141,7 +143,7 @@ internal sealed class SnippetManagerWindow : ResidentWindow
         AutomationProperties.SetName(_body, "本文");
         _body.TextChanged += (_, _) => InputChanged(() => _manager.Body = _body.Text);
 
-        _message.Foreground = Brushes.Firebrick;
+        _message.SetResourceReference(TextBlock.ForegroundProperty, ThemeBrush.CriticalText);
         _message.TextWrapping = TextWrapping.Wrap;
         _message.VerticalAlignment = VerticalAlignment.Center;
 

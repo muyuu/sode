@@ -51,21 +51,21 @@ internal sealed class LauncherWindow : Window
         WindowStartupLocation = WindowStartupLocation.Manual;
         ShowInTaskbar = false;
         Topmost = true;
-        Background = Brushes.White;
-        BorderBrush = Brushes.Gray;
+        SetResourceReference(BackgroundProperty, ThemeBrush.Background);
+        SetResourceReference(BorderBrushProperty, ThemeBrush.Border);
         BorderThickness = new Thickness(1);
         FontSize = 14;
 
         _modeBadge = new Border
         {
-            Background = SystemColors.HighlightBrush,
             CornerRadius = new CornerRadius(4),
             Padding = new Thickness(8, 2, 8, 2),
             Margin = new Thickness(12, 0, 0, 0),
             VerticalAlignment = VerticalAlignment.Center,
             Child = _modeTitle,
         };
-        _modeTitle.Foreground = SystemColors.HighlightTextBrush;
+        _modeBadge.SetResourceReference(Border.BackgroundProperty, ThemeBrush.Accent);
+        _modeTitle.SetResourceReference(TextBlock.ForegroundProperty, ThemeBrush.TextOnAccent);
 
         _input.FontSize = 20;
         _input.BorderThickness = new Thickness(0);
@@ -75,7 +75,7 @@ internal sealed class LauncherWindow : Window
         _input.TextChanged += (_, _) => InputChanged();
 
         _placeholder.FontSize = 20;
-        _placeholder.Foreground = Brushes.Gray;
+        _placeholder.SetResourceReference(TextBlock.ForegroundProperty, ThemeBrush.PlaceholderText);
         _placeholder.IsHitTestVisible = false;
         _placeholder.Margin = new Thickness(14, 0, 0, 0);
         _placeholder.VerticalAlignment = VerticalAlignment.Center;
@@ -89,9 +89,10 @@ internal sealed class LauncherWindow : Window
         header.Children.Add(_modeBadge);
         header.Children.Add(inputArea);
 
-        var separator = new Border { Height = 1, Background = Brushes.LightGray };
+        var separator = new Border { Height = 1 };
+        separator.SetResourceReference(Border.BackgroundProperty, ThemeBrush.Divider);
 
-        _empty.Foreground = Brushes.Gray;
+        _empty.SetResourceReference(TextBlock.ForegroundProperty, ThemeBrush.QuietText);
         _empty.TextAlignment = TextAlignment.Center;
         _empty.HorizontalAlignment = HorizontalAlignment.Center;
         _empty.VerticalAlignment = VerticalAlignment.Center;

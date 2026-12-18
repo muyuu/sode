@@ -2,7 +2,6 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Media;
 using Sode.Kit;
 
 namespace Sode;
@@ -35,14 +34,15 @@ internal sealed class StartupSection : StackPanel
         Children.Add(_enabled);
 
         _disabledInWindows.Margin = new Thickness(0, 8, 0, 0);
-        _disabledInWindows.Children.Add(new TextBlock
+        var disabledNote = new TextBlock
         {
             Text =
                 "Windows の「スタートアップ アプリ」で無効になっているため、起動しません。"
                 + "タスク マネージャーか Windows の設定の「スタートアップ アプリ」で、sode を有効にしてください。",
             TextWrapping = TextWrapping.Wrap,
-            Foreground = Brushes.Firebrick,
-        });
+        };
+        disabledNote.SetResourceReference(TextBlock.ForegroundProperty, ThemeBrush.CriticalText);
+        _disabledInWindows.Children.Add(disabledNote);
         var openWindowsSettings = new Button
         {
             Content = "Windows の設定を開く",
@@ -55,7 +55,7 @@ internal sealed class StartupSection : StackPanel
         Children.Add(_disabledInWindows);
 
         _problem.TextWrapping = TextWrapping.Wrap;
-        _problem.Foreground = Brushes.Firebrick;
+        _problem.SetResourceReference(TextBlock.ForegroundProperty, ThemeBrush.CriticalText);
         _problem.Margin = new Thickness(0, 8, 0, 0);
         Children.Add(_problem);
 

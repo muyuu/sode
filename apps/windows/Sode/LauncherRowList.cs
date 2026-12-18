@@ -14,9 +14,6 @@ namespace Sode;
 /// </remarks>
 internal sealed class LauncherRowList : ListBox
 {
-    private static readonly Brush QuietText = Freeze(new SolidColorBrush(Color.FromRgb(0x6B, 0x6B, 0x6B)));
-    private static readonly Brush BadgeBackground = Freeze(new SolidColorBrush(Color.FromRgb(0xE6, 0xE6, 0xE6)));
-
     /// <summary>Segoe MDL2 Assets の、電卓の絵。</summary>
     private const string CalculatorGlyph = "\uE8EF";
 
@@ -120,13 +117,13 @@ internal sealed class LauncherRowList : ListBox
     {
         var badge = new Border
         {
-            Background = BadgeBackground,
             CornerRadius = new CornerRadius(4),
             Padding = new Thickness(6, 1, 6, 1),
             Margin = new Thickness(0, 0, 8, 0),
             VerticalAlignment = VerticalAlignment.Center,
             Child = new TextBlock { Text = keyword.Word, FontFamily = new FontFamily("Consolas") },
         };
+        badge.SetResourceReference(Border.BackgroundProperty, ThemeBrush.SubtleFill);
 
         var panel = new DockPanel();
         DockPanel.SetDock(badge, Dock.Left);
@@ -180,7 +177,7 @@ internal sealed class LauncherRowList : ListBox
         var line = Line(summary.Line.Length > 0 ? summary.Line : "（空白だけ）");
         if (summary.Line.Length == 0)
         {
-            line.Foreground = QuietText;
+            line.SetResourceReference(TextBlock.ForegroundProperty, ThemeBrush.QuietText);
         }
 
         var panel = new DockPanel();
@@ -213,7 +210,7 @@ internal sealed class LauncherRowList : ListBox
     {
         var placeholder = Glyph(PictureGlyph);
         placeholder.Margin = new Thickness(0);
-        placeholder.Foreground = QuietText;
+        placeholder.SetResourceReference(TextBlock.ForegroundProperty, ThemeBrush.QuietText);
         placeholder.TextAlignment = TextAlignment.Center;
         placeholder.HorizontalAlignment = HorizontalAlignment.Center;
 
@@ -254,10 +251,10 @@ internal sealed class LauncherRowList : ListBox
         {
             Width = HistoryThumbnails.FrameWidth,
             Height = HistoryThumbnails.FrameHeight,
-            Background = BadgeBackground,
             Margin = new Thickness(0, 0, 10, 0),
             Child = layers,
         };
+        frame.SetResourceReference(Border.BackgroundProperty, ThemeBrush.SubtleFill);
         DockPanel.SetDock(frame, Dock.Left);
 
         var panel = new DockPanel();
@@ -291,16 +288,21 @@ internal sealed class LauncherRowList : ListBox
         FontWeight = FontWeights.SemiBold,
     };
 
-    private static TextBlock FailureText(CalculationProblem problem) => new()
+    private static TextBlock FailureText(CalculationProblem problem)
     {
-        Text = problem switch
+        var text = new TextBlock
         {
-            CalculationProblem.DivisionByZero => "0 では割れません",
-            CalculationProblem.OutOfRange => "桁が多すぎて計算できません",
-            _ => throw new ArgumentOutOfRangeException(nameof(problem)),
-        },
-        Foreground = QuietText,
-    };
+            Text = problem switch
+            {
+                CalculationProblem.DivisionByZero => "0 では割れません",
+                CalculationProblem.OutOfRange => "桁が多すぎて計算できません",
+                _ => throw new ArgumentOutOfRangeException(nameof(problem)),
+            },
+        };
+        text.SetResourceReference(TextBlock.ForegroundProperty, ThemeBrush.QuietText);
+
+        return text;
+    }
 
     private static TextBlock Glyph(string glyph) => new()
     {
@@ -318,10 +320,10 @@ internal sealed class LauncherRowList : ListBox
         var count = new TextBlock
         {
             Text = text,
-            Foreground = QuietText,
             Margin = new Thickness(8, 0, 0, 0),
             VerticalAlignment = VerticalAlignment.Center,
         };
+        count.SetResourceReference(TextBlock.ForegroundProperty, ThemeBrush.QuietText);
         DockPanel.SetDock(count, Dock.Right);
 
         return count;
@@ -333,10 +335,4 @@ internal sealed class LauncherRowList : ListBox
         TextTrimming = TextTrimming.CharacterEllipsis,
         VerticalAlignment = VerticalAlignment.Center,
     };
-
-    private static Brush Freeze(Brush brush)
-    {
-        brush.Freeze();
-        return brush;
-    }
 }

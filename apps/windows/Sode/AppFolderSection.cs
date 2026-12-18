@@ -1,6 +1,5 @@
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Media;
 using Microsoft.Win32;
 using Sode.Kit;
 
@@ -30,15 +29,16 @@ internal sealed class AppFolderSection : StackPanel
             FontSize = 16,
             FontWeight = FontWeights.SemiBold,
         });
-        Children.Add(new TextBlock
+        var note = new TextBlock
         {
             Text =
                 "登録したフォルダにある実行ファイル（.exe）とショートカット（.lnk）が、ランチャーにアプリとして並びます。"
                 + $"「下の階層も探す」を選ぶと、{AppFolderScan.MaxDepth} 階層下までのフォルダも探します。",
             TextWrapping = TextWrapping.Wrap,
-            Foreground = Brushes.DimGray,
             Margin = new Thickness(0, 4, 0, 12),
-        });
+        };
+        note.SetResourceReference(TextBlock.ForegroundProperty, ThemeBrush.QuietText);
+        Children.Add(note);
 
         Children.Add(_rows);
 
@@ -58,7 +58,7 @@ internal sealed class AppFolderSection : StackPanel
 
         _notSaved.Text = "設定を保存できませんでした。この変更は、sode を終了すると失われます。";
         _notSaved.TextWrapping = TextWrapping.Wrap;
-        _notSaved.Foreground = Brushes.Firebrick;
+        _notSaved.SetResourceReference(TextBlock.ForegroundProperty, ThemeBrush.CriticalText);
         _notSaved.Margin = new Thickness(0, 12, 0, 0);
         _notSaved.Visibility = Visibility.Collapsed;
         Children.Add(_notSaved);
@@ -99,9 +99,9 @@ internal sealed class AppFolderSection : StackPanel
         {
             Text = "このフォルダは、無いか、読めません。ランチャーには並びません。",
             TextWrapping = TextWrapping.Wrap,
-            Foreground = Brushes.Firebrick,
             Visibility = Visibility.Collapsed,
         };
+        unreadable.SetResourceReference(TextBlock.ForegroundProperty, ThemeBrush.CriticalText);
         ShowWhenUnreadable(unreadable, folder.Path);
 
         var description = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
