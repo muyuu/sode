@@ -270,7 +270,7 @@ private final class Fixture {
         fixture.launcher.open()
         fixture.launcher.setQuery("m")
 
-        #expect(fixture.shown == ["app:Notes", "app:Emacs"])
+        #expect(fixture.shown == ["app:Notes", "system:ミュートの切り替え", "app:Emacs"])
         #expect(fixture.launcher.confirm() == .finished(.openApplication(notes)))
     }
 }
@@ -287,6 +287,23 @@ private final class Fixture {
 
     fixture.launcher.setQuery("sleep")
     #expect(fixture.shown == ["app:Sleep Cycle", "system:スリープ"])
+}
+
+@MainActor
+@Test(arguments: [
+    ("再起動", "再起動"), ("restart", "再起動"),
+    ("シャット", "シャットダウン"), ("shut down", "シャットダウン"), ("shutdown", "シャットダウン"),
+    ("ログアウト", "ログアウト"), ("log out", "ログアウト"), ("logout", "ログアウト"),
+    ("ロック", "画面をロック"), ("lock", "画面をロック"),
+    ("ミュート", "ミュートの切り替え"), ("mute", "ミュートの切り替え"), ("unmute", "ミュートの切り替え"),
+])
+func OS_の操作は_日本語の名前でも英語の名前でも一致する(query: String, name: String) throws {
+    let fixture = try Fixture()
+    fixture.launcher.open()
+
+    fixture.launcher.setQuery(query)
+
+    #expect(fixture.shown == ["system:\(name)"])
 }
 
 @MainActor
@@ -355,7 +372,7 @@ private final class Fixture {
     fixture.launcher.open()
 
     fixture.launcher.setQuery("c")
-    #expect(fixture.shown == ["app:CB Radio"])
+    #expect(fixture.shown == ["app:CB Radio", "system:画面をロック"])
 
     fixture.launcher.setQuery("cb r")
     #expect(fixture.shown == ["app:CB Radio"])

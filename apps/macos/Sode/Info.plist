@@ -34,5 +34,8 @@
 	<string>登録したフォルダの中のアプリを、ランチャーに並べるために使います。</string>
 	<key>NSNetworkVolumesUsageDescription</key>
 	<string>登録したフォルダの中のアプリを、ランチャーに並べるために使います。</string>
+	<!-- 再起動・シャットダウン・ログアウトを loginwindow に頼むときに、macOS が許可を尋ねる画面に出る。 -->
+	<key>NSAppleEventsUsageDescription</key>
+	<string>ランチャーから、再起動・シャットダウン・ログアウトをするために使います。</string>
 </dict>
 </plist>
