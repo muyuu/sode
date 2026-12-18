@@ -677,6 +677,11 @@ private final class ApplicationCellView: RowCellView {
         let symbol =
             switch command {
             case .sleep: "moon"
+            case .lockScreen: "lock"
+            case .logOut: "rectangle.portrait.and.arrow.right"
+            case .restart: "arrow.clockwise"
+            case .shutDown: "power"
+            case .toggleMute: "speaker.slash"
             }
         iconView.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
         nameLabel.stringValue = command.name

@@ -352,6 +352,31 @@ public class LauncherTests
         AssertShown(fixture, "app:Sleep Cycle", "system:スリープ");
     }
 
+    [Theory]
+    [InlineData("再起動", "再起動")]
+    [InlineData("restart", "再起動")]
+    [InlineData("シャット", "シャットダウン")]
+    [InlineData("shut down", "シャットダウン")]
+    [InlineData("shutdown", "シャットダウン")]
+    [InlineData("サインアウト", "サインアウト")]
+    [InlineData("sign out", "サインアウト")]
+    [InlineData("ログアウト", "サインアウト")]
+    [InlineData("logout", "サインアウト")]
+    [InlineData("ロック", "ロック")]
+    [InlineData("lock", "ロック")]
+    [InlineData("ミュート", "ミュートの切り替え")]
+    [InlineData("mute", "ミュートの切り替え")]
+    [InlineData("unmute", "ミュートの切り替え")]
+    public void OS_の操作は_日本語の名前でも英語の名前でも一致する(string query, string name)
+    {
+        using var fixture = new Fixture();
+        fixture.Launcher.Open();
+
+        fixture.Launcher.SetQuery(query);
+
+        AssertShown(fixture, $"system:{name}");
+    }
+
     [Fact]
     public void 入力が空のときは_OS_の操作は並ばない()
     {
@@ -426,7 +451,7 @@ public class LauncherTests
         fixture.Launcher.Open();
 
         fixture.Launcher.SetQuery("c");
-        AssertShown(fixture, "app:CB Radio");
+        AssertShown(fixture, "app:CB Radio", "system:ロック");
 
         fixture.Launcher.SetQuery("cb r");
         AssertShown(fixture, "app:CB Radio");

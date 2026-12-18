@@ -183,12 +183,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             try systemControl.perform(command)
         } catch {
             logger.error(
-                "\(command.name, privacy: .public)できない: \(String(describing: error), privacy: .public)"
+                "\(command.name, privacy: .public)を行えない: \(String(describing: error), privacy: .public)"
             )
 
             let alert = NSAlert()
             alert.alertStyle = .warning
-            alert.messageText = "\(command.name)できませんでした"
+            alert.messageText = "「\(command.name)」を行えませんでした"
             alert.informativeText = String(describing: error)
             alert.addButton(withTitle: "OK")
 

@@ -29,6 +29,21 @@ internal sealed class LauncherRowList : ListBox
     /// <summary>Segoe MDL2 Assets の、月の絵。</summary>
     private const string MoonGlyph = "\uE708";
 
+    /// <summary>Segoe MDL2 Assets の、錠の絵。</summary>
+    private const string LockGlyph = "\uE72E";
+
+    /// <summary>Segoe MDL2 Assets の、人の絵。</summary>
+    private const string PersonGlyph = "\uE77B";
+
+    /// <summary>Segoe MDL2 Assets の、回る矢印の絵。</summary>
+    private const string RefreshGlyph = "\uE72C";
+
+    /// <summary>Segoe MDL2 Assets の、電源の絵。</summary>
+    private const string PowerGlyph = "\uE7E8";
+
+    /// <summary>Segoe MDL2 Assets の、音を切ったスピーカーの絵。</summary>
+    private const string MuteGlyph = "\uE74F";
+
     private readonly AppIcons _icons;
     private readonly ImageThumbnails<ImageSource> _thumbnails;
 
@@ -162,6 +177,11 @@ internal sealed class LauncherRowList : ListBox
         var icon = Glyph(command switch
         {
             SystemCommand.Sleep => MoonGlyph,
+            SystemCommand.Lock => LockGlyph,
+            SystemCommand.SignOut => PersonGlyph,
+            SystemCommand.Restart => RefreshGlyph,
+            SystemCommand.ShutDown => PowerGlyph,
+            SystemCommand.ToggleMute => MuteGlyph,
             _ => throw new ArgumentOutOfRangeException(nameof(command)),
         });
         DockPanel.SetDock(icon, Dock.Left);

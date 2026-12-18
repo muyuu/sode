@@ -233,9 +233,9 @@ internal static class Program
         }
         catch (Win32Exception error)
         {
-            Trace.TraceError($"{command.Name()}できない: {error}");
+            Trace.TraceError($"{command}を行えない: {error}");
             MessageBox.Show(
-                error.Message, $"{command.Name()}できませんでした", MessageBoxButton.OK,
+                error.Message, $"「{command.Name()}」を行えませんでした", MessageBoxButton.OK,
                 MessageBoxImage.Warning);
         }
     }
