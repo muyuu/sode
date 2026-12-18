@@ -2,6 +2,7 @@
 name = "sode-core"
 version = "0.1.0"
 edition = "2024"
+publish = false
 
 [lib]
 # staticlib は、アプリに静的リンクするためと、バインディングの生成器に読ませるため。
