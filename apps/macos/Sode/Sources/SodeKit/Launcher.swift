@@ -41,6 +41,8 @@ public final class Launcher {
 
         /// 入力は式だが、結果を出せない。確定できない。
         case calculationFailure(CalculationFailure)
+
+        case systemCommand(SystemCommand)
     }
 
     /// 式の結果を出せない理由。
@@ -86,6 +88,9 @@ public final class Launcher {
 
         /// スニペットの管理を開く。
         case openSnippetManager
+
+        /// OS の操作を行う。
+        case perform(SystemCommand)
     }
 
     /// 最初の状態で使えるキーワード。
@@ -229,8 +234,12 @@ public final class Launcher {
             return .enteredMode
 
         case .application(let application):
-            recordOpening(application)
+            recordOpening(id: application.url.path)
             return .finished(.openApplication(application))
+
+        case .systemCommand(let command):
+            recordOpening(id: command.usageID)
+            return .finished(.perform(command))
 
         case .entry:
             historyPicker.select(at: selectedIndex)
@@ -281,26 +290,30 @@ public final class Launcher {
 
         let keywords = Self.keywords.filter { $0.word.caseInsensitiveCompare(word) == .orderedSame }
 
-        let candidates = applications.applications
+        // 同じ強さで一致したときは、この並びのまま出る。
+        let candidates =
+            applications.applications.map {
+                (row: Row.application($0), candidate: AppCandidate(id: $0.url.path, names: $0.names))
+            }
+            + SystemCommand.allCases.map {
+                (row: Row.systemCommand($0), candidate: AppCandidate(id: $0.usageID, names: $0.names))
+            }
 
         return calculationRows(for: query) + keywords.map(Row.keyword)
-            + rank(candidates, by: query).map { .application(candidates[Int($0)]) }
+            + rank(candidates.map(\.candidate), by: query).map { candidates[Int($0)].row }
     }
 
-    private func rank(_ candidates: [Application], by query: String) -> [UInt64] {
+    private func rank(_ candidates: [AppCandidate], by query: String) -> [UInt64] {
         guard let appUsage else {
             return rankByName(query: query, candidates: candidates.map(\.names))
         }
 
-        return appUsage.rank(
-            query: query,
-            candidates: candidates.map { AppCandidate(id: $0.url.path, names: $0.names) },
-            now: Date())
+        return appUsage.rank(query: query, candidates: candidates, now: Date())
     }
 
-    private func recordOpening(_ application: Application) {
+    private func recordOpening(id: String) {
         do {
-            try appUsage?.record(id: application.url.path, openedAt: Date())
+            try appUsage?.record(id: id, openedAt: Date())
         } catch {
             // 並びに効かないだけなので、アプリは開く。
             logger.error("アプリを開いたことを記録できない: \(String(describing: error), privacy: .public)")

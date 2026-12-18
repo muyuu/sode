@@ -13,6 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var hotKeySetting: HotKeySetting?
     private var settingsWindow: ResidentWindow?
     private var launcherMenuItem: NSMenuItem?
+    private let systemControl = SystemControl()
 
     private var snippetManagerView: SnippetManagerView?
     private var snippetsWindow: ResidentWindow?
@@ -57,6 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             case .openApplication(let application): self?.open(application)
             case .pasteClipboard: self?.pasteToFrontmostApp()
             case .openSnippetManager: self?.showSnippets()
+            case .perform(let command): self?.perform(command)
             }
         }
         self.launcherPanel = launcherPanel
@@ -172,6 +174,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.async {
                 self?.showCannotOpen(application, reason: reason)
             }
+        }
+    }
+
+    /// OS の操作を行う。行えないときは、理由を表示する。
+    private func perform(_ command: SystemCommand) {
+        do {
+            try systemControl.perform(command)
+        } catch {
+            logger.error(
+                "\(command.name, privacy: .public)できない: \(String(describing: error), privacy: .public)"
+            )
+
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "\(command.name)できませんでした"
+            alert.informativeText = String(describing: error)
+            alert.addButton(withTitle: "OK")
+
+            NSApp.activate(ignoringOtherApps: true)
+            alert.runModal()
         }
     }
 

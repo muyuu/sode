@@ -428,6 +428,11 @@ extension LauncherPanelController: NSTableViewDataSource, NSTableViewDelegate {
             cell.show(application)
             return cell
 
+        case .systemCommand(let command):
+            let cell: ApplicationCellView = reusableCell(in: tableView)
+            cell.show(command)
+            return cell
+
         case .entry(let entry):
             switch entry.content {
             case .text(let text):
@@ -630,7 +635,7 @@ private final class KeywordCellView: RowCellView {
     }
 }
 
-/// アプリのアイコンと名前。
+/// アプリか OS の操作の、アイコンと名前。
 private final class ApplicationCellView: RowCellView {
     private let iconView = NSImageView()
     private let nameLabel = NSTextField(labelWithString: "")
@@ -668,8 +673,22 @@ private final class ApplicationCellView: RowCellView {
         updateColors()
     }
 
+    func show(_ command: SystemCommand) {
+        let symbol =
+            switch command {
+            case .sleep: "moon"
+            }
+        iconView.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        nameLabel.stringValue = command.name
+
+        updateColors()
+    }
+
     override func updateColors() {
-        nameLabel.textColor = isSelected ? .alternateSelectedControlTextColor : .labelColor
+        let color: NSColor = isSelected ? .alternateSelectedControlTextColor : .labelColor
+        nameLabel.textColor = color
+        // アプリのアイコンは色を持つので変わらない。記号のアイコンだけが、文字と同じ色になる。
+        iconView.contentTintColor = color
     }
 }
 
