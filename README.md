@@ -25,7 +25,7 @@ Apple シリコンの Mac で、macOS 13 以降で動く。
 
 ## Windows に入れる
 
-64 ビット（x64）の Windows 10 / 11 向け。自動テストだけで確かめていて、実際の画面や貼り付けは未確認。
+64 ビット（x64）の Windows 10 / 11 向け。
 
 1. [Sode-windows-x64.exe](https://github.com/muyuu/sode/releases/latest/download/Sode-windows-x64.exe) をダウンロードして、決まったフォルダに置く。ほかに入れるものは無い。
 2. 開く。「Windows によって PC が保護されました」と出たら、「詳細情報」>「実行」を押す。署名の無いアプリなので出る。
@@ -49,3 +49,5 @@ Issue と Pull Request は、メンテナだけが作成できる。
 ## ライセンス
 
 [MIT](LICENSE)
+
+配布するファイルが含むソフトウェアのライセンスは、[THIRD-PARTY-NOTICES.md](https://github.com/muyuu/sode/releases/latest/download/THIRD-PARTY-NOTICES.md) にある。macOS 版では、`Sode.app` の `Contents/Resources/` にも入っている。

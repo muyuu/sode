@@ -88,6 +88,6 @@ powershell -ExecutionPolicy Bypass -File apps\windows\publish.ps1
    git push origin v0.1.0
    ```
 
-3. CI が両方の OS のアプリをビルドし、同じ名前の Release を公開する。タグとコアの版が違うときと、片方でもビルドに失敗したときは、Release はできない。
+3. CI が両方の OS のアプリとライセンス表記を作り、同じ名前の Release を公開する。タグとコアの版が違うときと、片方でもビルドに失敗したときは、Release はできない。
 
 タグを付ける前に確かめるには、GitHub の Actions の「Package」を手動で実行する。配布するファイルが、実行結果の Artifacts に入る。
