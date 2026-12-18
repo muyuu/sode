@@ -75,6 +75,8 @@ public abstract record LauncherRow
 
     /// <summary>入力は式だが、結果を出せない。確定できない。</summary>
     public sealed record CalculationFailure(CalculationProblem Problem) : LauncherRow;
+
+    public sealed record Command(SystemCommand Value) : LauncherRow;
 }
 
 /// <summary>
@@ -92,6 +94,9 @@ public abstract record LauncherAction
 
     /// <summary>スニペットの管理を開く。</summary>
     public sealed record OpenSnippetManager : LauncherAction;
+
+    /// <summary>OS の操作を行う。</summary>
+    public sealed record Perform(SystemCommand Command) : LauncherAction;
 }
 
 /// <summary>
@@ -314,8 +319,12 @@ public sealed class Launcher
                 return new LauncherOutcome.EnteredMode();
 
             case LauncherRow.App app:
-                RecordOpening(app.Value);
+                RecordOpening(app.Value.Id);
                 return new LauncherOutcome.Finished(new LauncherAction.OpenApp(app.Value));
+
+            case LauncherRow.Command command:
+                RecordOpening(command.Value.UsageId());
+                return new LauncherOutcome.Finished(new LauncherAction.Perform(command.Value));
 
             case LauncherRow.HistoryEntry entry:
                 return Paste(entry.Value);
@@ -376,28 +385,32 @@ public sealed class Launcher
         var keywords = Keywords.Where(
             keyword => string.Equals(keyword.Word, word, StringComparison.OrdinalIgnoreCase));
 
-        var candidates = _apps.Apps;
-        var ranked = Rank(candidates, query);
+        // 同じ強さで一致したときは、この並びのまま出る。
+        (LauncherRow Row, string Id, string[] Names)[] candidates =
+        [
+            .. _apps.Apps.Select(app => ((LauncherRow)new LauncherRow.App(app), app.Id, new[] { app.Name })),
+            .. Enum.GetValues<SystemCommand>().Select(command => (
+                (LauncherRow)new LauncherRow.Command(command), command.UsageId(), command.Names())),
+        ];
+        var ranked = _appUsage is null
+            ? SodeCore.RankByName(query, [.. candidates.Select(candidate => candidate.Names)])
+            : _appUsage.Rank(
+                query, [.. candidates.Select(candidate => new AppCandidate(candidate.Id, candidate.Names))],
+                DateTime.UtcNow);
 
         return
         [
             .. CalculationRows(query),
             .. keywords.Select(keyword => new LauncherRow.Keyword(keyword)),
-            .. ranked.Select(position => new LauncherRow.App(candidates[(int)position])),
+            .. ranked.Select(position => candidates[(int)position].Row),
         ];
     }
 
-    private ulong[] Rank(IReadOnlyList<InstalledApp> candidates, string query) =>
-        _appUsage is null
-            ? SodeCore.RankByName(query, [.. candidates.Select(app => new[] { app.Name })])
-            : _appUsage.Rank(
-                query, [.. candidates.Select(app => new AppCandidate(app.Id, [app.Name]))], DateTime.UtcNow);
-
-    private void RecordOpening(InstalledApp app)
+    private void RecordOpening(string id)
     {
         try
         {
-            _appUsage?.Record(app.Id, DateTime.UtcNow);
+            _appUsage?.Record(id, DateTime.UtcNow);
         }
         catch (AppUsageException error)
         {

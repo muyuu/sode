@@ -26,6 +26,9 @@ internal sealed class LauncherRowList : ListBox
     /// <summary>Segoe MDL2 Assets の、重なった書類の絵。</summary>
     private const string DocumentsGlyph = "\uE8C8";
 
+    /// <summary>Segoe MDL2 Assets の、月の絵。</summary>
+    private const string MoonGlyph = "\uE708";
+
     private readonly AppIcons _icons;
     private readonly ImageThumbnails<ImageSource> _thumbnails;
 
@@ -110,6 +113,7 @@ internal sealed class LauncherRowList : ListBox
             "スニペットはまだありません", Line("スニペットの管理を開いて、追加する")),
         LauncherRow.CalculationResult result => PresentCalculation(ResultText(result.Value)),
         LauncherRow.CalculationFailure failure => PresentCalculation(FailureText(failure.Problem)),
+        LauncherRow.Command command => PresentCommand(command.Value),
         _ => throw new ArgumentOutOfRangeException(nameof(row)),
     };
 
@@ -149,6 +153,22 @@ internal sealed class LauncherRowList : ListBox
         DockPanel.SetDock(icon, Dock.Left);
         panel.Children.Add(icon);
         panel.Children.Add(Line(app.Name));
+
+        return panel;
+    }
+
+    private static UIElement PresentCommand(SystemCommand command)
+    {
+        var icon = Glyph(command switch
+        {
+            SystemCommand.Sleep => MoonGlyph,
+            _ => throw new ArgumentOutOfRangeException(nameof(command)),
+        });
+        DockPanel.SetDock(icon, Dock.Left);
+
+        var panel = new DockPanel();
+        panel.Children.Add(icon);
+        panel.Children.Add(Line(command.Name()));
 
         return panel;
     }
