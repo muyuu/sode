@@ -23,9 +23,28 @@ final class ResidentWindow: NSObject {
 
         super.init()
 
-        window.title = title
         window.contentView = content
-        window.setContentSize(initialSize ?? content.fittingSize)
+        setUp(title: title, contentSize: initialSize ?? content.fittingSize)
+    }
+
+    /// サイドバーと詳細を並べるウインドウ。サイドバーは、タイトルバーの下まで伸びる。
+    ///
+    /// 大きさは、`content` のレイアウトが決める。変えられない。
+    init(title: String, sidebarAndDetail content: NSSplitViewController) {
+        window = NSWindow(
+            contentRect: .zero,
+            styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
+            backing: .buffered, defer: true)
+
+        super.init()
+
+        window.contentViewController = content
+        setUp(title: title, contentSize: content.view.fittingSize)
+    }
+
+    private func setUp(title: String, contentSize: NSSize) {
+        window.title = title
+        window.setContentSize(contentSize)
         window.center()
 
         // 閉じた後も、同じウインドウを出し直す。

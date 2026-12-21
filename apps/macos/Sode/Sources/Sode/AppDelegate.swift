@@ -79,11 +79,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         settingsWindow = ResidentWindow(
             title: "sode の設定",
-            content: SettingsView(sections: [
-                HotKeySettingView(hotKeySetting: hotKeySetting, layout: CurrentKeyboardLayout()),
-                LaunchAtLoginView(launchAtLogin: LaunchAtLogin(item: MainAppLoginItem())),
-                ApplicationFoldersView(folders: applicationFolders, applications: applications),
-            ]))
+            sidebarAndDetail: SettingsViewController { pane in
+                switch pane {
+                case .general:
+                    [
+                        HotKeySettingView(
+                            hotKeySetting: hotKeySetting, layout: CurrentKeyboardLayout()),
+                        LaunchAtLoginView(launchAtLogin: LaunchAtLogin(item: MainAppLoginItem())),
+                    ]
+                case .applications:
+                    [ApplicationFoldersView(folders: applicationFolders, applications: applications)]
+                }
+            })
 
         NSApp.mainMenu = makeMainMenu()
         statusItem = makeStatusItem()
