@@ -9,7 +9,7 @@ namespace Sode.Kit;
 /// <see cref="Apps"/> は、最後に探したときのもの。入れたアプリや消したアプリは、次に探したときに反映される。
 /// 作った直後は空。どのスレッドからでも呼べる。
 /// </remarks>
-public sealed class InstalledApps : IAppCatalog
+public sealed class InstalledApps
 {
     private readonly Func<IReadOnlyList<InstalledApp>> _scan;
     private readonly Lock _gate = new();
@@ -35,6 +35,14 @@ public sealed class InstalledApps : IAppCatalog
     /// </remarks>
     public IReadOnlyList<InstalledApp> Apps => _apps;
 
+    /// <summary>
+    /// <see cref="Apps"/> が変わるたびに起きる。探したスレッドで起きる。
+    /// </summary>
+    public event Action? Changed;
+
+    /// <summary>
+    /// アプリの探し直しを始める。終わるのを待たずに戻る。
+    /// </summary>
     public void Reload()
     {
         _ = RefreshAsync();
@@ -57,9 +65,12 @@ public sealed class InstalledApps : IAppCatalog
 
     private void Refresh()
     {
+        var changed = false;
         try
         {
-            _apps = Arrange(_scan());
+            var apps = Arrange(_scan());
+            changed = !apps.SequenceEqual(_apps);
+            _apps = apps;
         }
         catch (Exception error)
         {
@@ -71,6 +82,11 @@ public sealed class InstalledApps : IAppCatalog
             {
                 _refreshing = null;
             }
+        }
+
+        if (changed)
+        {
+            Changed?.Invoke();
         }
     }
 

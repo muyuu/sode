@@ -1,6 +1,6 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
-using Sode.Kit;
+using Sode.Core;
 
 namespace Sode;
 
@@ -40,11 +40,11 @@ internal static class SystemControl
                 Sleep();
                 break;
 
-            case SystemCommand.Lock:
+            case SystemCommand.LockScreen:
                 Check(LockWorkStation());
                 break;
 
-            case SystemCommand.SignOut:
+            case SystemCommand.LogOut:
                 Check(ExitWindowsEx(EWX_LOGOFF, SHTDN_REASON_FLAG_PLANNED));
                 break;
 

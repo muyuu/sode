@@ -11,13 +11,6 @@ namespace Sode.Tests;
 
 public class LauncherWindowTests
 {
-    private sealed class NoApps : IAppCatalog
-    {
-        public IReadOnlyList<InstalledApp> Apps => [];
-
-        public void Reload() { }
-    }
-
     private sealed class NoClipboard : IClipboard
     {
         public IReadOnlyCollection<string> Formats => [];
@@ -48,6 +41,7 @@ public class LauncherWindowTests
         private readonly TemporaryStore _store = new();
         private readonly Queue<Action> _loading = new();
         private readonly LauncherWindow _window;
+        private readonly Launcher _launcher;
 
         public History History { get; }
 
@@ -60,8 +54,9 @@ public class LauncherWindowTests
                 capacity: 10,
                 make: id => ImageConversion.Thumbnail(History.ImageData(id), 144, 72),
                 runInBackground: (make, finish) => _loading.Enqueue(() => finish(make())));
+            _launcher = new Launcher(History, null, null);
             _window = new LauncherWindow(
-                new Launcher(new NoApps(), History, null, null, new NoClipboard()), new AppIcons(), thumbnails,
+                _launcher, new InstalledApps(() => []), new NoClipboard(), new AppIcons(), thumbnails,
                 (_, _) => { });
 
             _window.ShowLauncher();
@@ -114,6 +109,7 @@ public class LauncherWindowTests
 
         public void Dispose()
         {
+            _launcher.Dispose();
             History.Dispose();
             _store.Dispose();
         }

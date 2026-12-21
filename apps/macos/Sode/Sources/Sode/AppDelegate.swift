@@ -46,6 +46,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let applications = InstalledApplications {
             InstalledApplications.standardDirectories + applicationFolders.folders
         }
+        let launcher = Launcher(
+            history: history, snippets: openSnippets(), appUsage: openAppUsage())
+        applications.onChange = { [weak applications] in
+            guard let applications else { return }
+            launcher.setApplications(
+                applications: applications.applications.map(\.launcherApplication))
+        }
         // 最初にランチャーを出したときに、もう並べられるようにしておく。
         applications.reload()
 
@@ -53,11 +60,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             storage: UserDefaults.standard,
             defaults: [URL.downloadsDirectory, URL.desktopDirectory, URL.documentsDirectory])
 
-        let launcher = Launcher(
-            applications: applications, history: history, snippets: openSnippets(),
-            appUsage: openAppUsage(), pasteboard: NSPasteboard.general)
         let launcherPanel = LauncherPanelController(
-            launcher: launcher, history: history,
+            launcher: launcher, applications: applications, history: history,
             onFinish: { [weak self] action in
                 switch action {
                 case .openApplication(let application): self?.open(application)
@@ -181,9 +185,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// アプリを起動する。起動済みなら前面に出す。開けないときは、理由を表示する。
-    private func open(_ application: Application) {
+    private func open(_ application: LauncherApplication) {
         NSWorkspace.shared.openApplication(
-            at: application.url, configuration: NSWorkspace.OpenConfiguration()
+            at: URL(filePath: application.id), configuration: NSWorkspace.OpenConfiguration()
         ) { [weak self] _, error in
             guard let error else { return }
 
@@ -326,7 +330,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return mainMenu
     }
 
-    private func showCannotOpen(_ application: Application, reason: String) {
+    private func showCannotOpen(_ application: LauncherApplication, reason: String) {
         logger.error("アプリを開けない: \(reason, privacy: .public)")
 
         let alert = NSAlert()

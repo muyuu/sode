@@ -5,7 +5,7 @@ import Foundation
 /// `applications` は、最後に `refresh()` で探したときのもの。入れたアプリや消したアプリは、
 /// 次の `refresh()` で反映される。
 @MainActor
-public final class InstalledApplications: ApplicationCatalog {
+public final class InstalledApplications {
     /// 探す場所からアプリを探せなかった理由。
     public enum FolderProblem: Equatable, Sendable {
         /// フォルダが無い。外付けのディスクが外れているときも、これになる。
@@ -29,7 +29,14 @@ public final class InstalledApplications: ApplicationCatalog {
     }
 
     /// 名前の順。
-    public private(set) var applications: [Application] = []
+    public private(set) var applications: [Application] = [] {
+        didSet {
+            if applications != oldValue { onChange?() }
+        }
+    }
+
+    /// `applications` が変わるたびに呼ばれる。
+    public var onChange: (() -> Void)?
 
     private let directories: @MainActor () -> [URL]
     private let scan: @Sendable (URL) async -> FolderScan
@@ -76,6 +83,7 @@ public final class InstalledApplications: ApplicationCatalog {
         scans[directory]?.problem
     }
 
+    /// アプリの探し直しを始める。終わるのを待たずに戻る。
     public func reload() {
         Task { await refresh() }
     }

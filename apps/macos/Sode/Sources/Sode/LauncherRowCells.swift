@@ -55,7 +55,7 @@ final class KeywordCellView: RowCellView {
         ])
     }
 
-    func show(_ keyword: Launcher.Keyword, title: String) {
+    func show(_ keyword: LauncherKeyword, title: String) {
         wordBadge.text = keyword.word
         titleLabel.stringValue = title
 
@@ -97,9 +97,8 @@ final class ApplicationCellView: RowCellView {
         ])
     }
 
-    func show(_ application: Application) {
-        iconView.image = NSWorkspace.shared.icon(
-            forFile: application.url.path(percentEncoded: false))
+    func show(_ application: LauncherApplication) {
+        iconView.image = NSWorkspace.shared.icon(forFile: application.id)
         nameLabel.stringValue = application.name
 
         updateColors()

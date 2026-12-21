@@ -76,8 +76,6 @@ internal static class Program
             .. ShellApps.Scan(),
             .. AppFolderScan.Apps(appFolders.Folders, ShellLink.TargetOf),
         ]));
-        // 最初にランチャーを出したときに、もう並べられるようにしておく。
-        apps.Reload();
 
         // 探している途中で設定が変わると、その探索は前の設定で終わる。終わってから、もう一度探す。
         appFolders.Changed += () => apps.RefreshAsync().ContinueWith(_ => apps.Reload());
@@ -114,9 +112,13 @@ internal static class Program
 
         using var thumbnailWorker = new SerialWorker("sode thumbnails");
 
-        var launcher = new Launcher(apps, history, snippets, appUsage, clipboard);
+        using var launcher = new Launcher(history, snippets, appUsage);
+        apps.Changed += () => launcher.SetApplications([.. apps.Apps.Select(app => app.ToLauncherApplication())]);
+        // 最初にランチャーを出したときに、もう並べられるようにしておく。
+        apps.Reload();
+
         var window = new LauncherWindow(
-            launcher, new AppIcons(), HistoryThumbnails.Create(history, thumbnailWorker),
+            launcher, apps, clipboard, new AppIcons(), HistoryThumbnails.Create(history, thumbnailWorker),
             (action, previousWindow) => Finish(action, previousWindow, ShowSnippets));
 
         // 終わるときは、変換を待っているコピーを入れ終えてから、履歴を閉じる。
@@ -207,8 +209,8 @@ internal static class Program
     {
         switch (action)
         {
-            case LauncherAction.OpenApp open:
-                Open(open.App);
+            case LauncherAction.OpenApplication open:
+                Open(open.Application);
                 break;
 
             case LauncherAction.PasteClipboard:
@@ -246,11 +248,11 @@ internal static class Program
     /// <summary>
     /// アプリを開く。開けないときは、理由を表示する。
     /// </summary>
-    private static void Open(InstalledApp app)
+    private static void Open(LauncherApplication app)
     {
         try
         {
-            ShellApps.Open(app);
+            ShellApps.Open(app.Id);
         }
         catch (Exception error) when (error is Win32Exception or InvalidOperationException)
         {

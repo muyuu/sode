@@ -166,6 +166,22 @@ private final class HeldScans {
     #expect(installed.applications.map(\.name) == ["New"])
 }
 
+@MainActor
+@Test func 並ぶアプリが変わったときだけ_知らせる() async throws {
+    let places = try Places()
+    try places.makeApp("Applications/A.app")
+    let installed = InstalledApplications { [places.root.appendingPathComponent("Applications")] }
+    var notified: [[String]] = []
+    installed.onChange = { notified.append(installed.applications.map(\.name)) }
+
+    await installed.refresh()
+    await installed.refresh()
+    try places.makeApp("Applications/B.app")
+    await installed.refresh()
+
+    #expect(notified == [["A"], ["A", "B"]])
+}
+
 @Test func リンクが循環していても_探し終わる() throws {
     let places = try Places()
     try places.makeApp("Tools/Editor.app")
