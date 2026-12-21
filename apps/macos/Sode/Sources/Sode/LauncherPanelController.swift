@@ -71,7 +71,7 @@ final class LauncherPanelController: NSObject {
         // 入れたばかりのアプリは、打ち終える頃には並ぶ。出すのを探し終わるまで待たせない。
         applications.reload()
         launcher.open()
-        searchField.stringValue = ""
+        searchField.stringValue = launcher.state().query
         render()
 
         // 設定のウインドウを閉じた後や、貼り付けた後は、アプリが隠れていることがある。
@@ -83,6 +83,9 @@ final class LauncherPanelController: NSObject {
         asciiInput.begin()
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(searchField)
+
+        // 前回の入力が残っているときは、打つと全体が置き換わるようにする。
+        searchField.selectText(nil)
 
         // メニューバーなど、クリックしてもキーウインドウが変わらない場所では
         // windowDidResignKey が来ない。
