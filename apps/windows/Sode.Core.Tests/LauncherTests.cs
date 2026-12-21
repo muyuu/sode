@@ -49,6 +49,24 @@ public class LauncherTests
     }
 
     [Fact]
+    public void ランチャーは_渡したフォルダを並べ_確定するとそのフォルダを開くことになる()
+    {
+        using var store = new TemporaryStore();
+        using var history = History.Open(store.Path);
+        using var launcher = new Launcher(history, null, null);
+        var downloads = new LauncherFolder(@"C:\Users\someone\Downloads", "ダウンロード");
+
+        launcher.SetFolders([downloads]);
+        launcher.SetQuery("ダウンロ");
+
+        var row = Assert.IsType<LauncherRow.Folder>(Assert.Single(launcher.State().Rows));
+        Assert.Equal(downloads, row.FolderValue);
+        var finished = Assert.IsType<LauncherOutcome.Finished>(launcher.Confirm());
+        var open = Assert.IsType<LauncherAction.OpenFolder>(finished.Action);
+        Assert.Equal(downloads, open.Folder);
+    }
+
+    [Fact]
     public void ランチャーで無いファイルの項目を確定すると_理由が状態に入る()
     {
         using var store = new TemporaryStore();

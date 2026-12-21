@@ -5,7 +5,7 @@ using Sode.Kit;
 namespace Sode;
 
 /// <summary>
-/// アプリのアイコン。一度読んだものは持っておく。UI のスレッドから使う。
+/// アプリやフォルダの、エクスプローラーに出るアイコン。一度読んだものは持っておく。UI のスレッドから使う。
 /// </summary>
 internal sealed class AppIcons
 {
@@ -13,11 +13,12 @@ internal sealed class AppIcons
     private readonly Dispatcher _dispatcher = Dispatcher.CurrentDispatcher;
 
     /// <summary>
-    /// <see cref="InstalledApp.Id"/> が <paramref name="appId"/> のアプリのアイコンを <paramref name="show"/> に渡す。
+    /// <paramref name="appId"/> のアイコンを <paramref name="show"/> に渡す。
+    /// <paramref name="appId"/> は <see cref="InstalledApp.Id"/> か、フォルダのパス。
     /// </summary>
     /// <remarks>
     /// 読み終えているときは戻る前に、そうでないときは読み終えてから、UI のスレッドで呼ぶ。
-    /// アイコンを得られないアプリでは呼ばない。
+    /// アイコンを得られないもの（無いフォルダなど）では呼ばない。
     /// </remarks>
     public void Load(string appId, Action<ImageSource> show)
     {

@@ -114,6 +114,8 @@ internal static class Program
 
         using var launcher = new Launcher(history, snippets, appUsage);
         apps.Changed += () => launcher.SetApplications([.. apps.Apps.Select(app => app.ToLauncherApplication())]);
+        openFolders.Changed += () => launcher.SetFolders(FolderNames.ToLauncherFolders(openFolders.Folders));
+        launcher.SetFolders(FolderNames.ToLauncherFolders(openFolders.Folders));
         // 最初にランチャーを出したときに、もう並べられるようにしておく。
         apps.Reload();
 
@@ -213,6 +215,10 @@ internal static class Program
                 Open(open.Application);
                 break;
 
+            case LauncherAction.OpenFolder open:
+                Open(open.Folder);
+                break;
+
             case LauncherAction.PasteClipboard:
                 PasteInto(previousWindow);
                 break;
@@ -259,6 +265,24 @@ internal static class Program
             Trace.TraceError($"アプリを開けない: {error}");
             MessageBox.Show(
                 error.Message, $"「{app.Name}」を開けませんでした", MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+        }
+    }
+
+    /// <summary>
+    /// フォルダをエクスプローラーで開く。開けないときは、理由を表示する。
+    /// </summary>
+    private static void Open(LauncherFolder folder)
+    {
+        try
+        {
+            FolderOpener.Open(folder.Path);
+        }
+        catch (Exception error) when (error is FolderOpener.FolderProblemException or Win32Exception)
+        {
+            Trace.TraceError($"フォルダを開けない: {error}");
+            MessageBox.Show(
+                $"{folder.Path}\n\n{error.Message}", $"「{folder.Name}」を開けませんでした", MessageBoxButton.OK,
                 MessageBoxImage.Warning);
         }
     }
