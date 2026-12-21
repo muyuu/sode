@@ -21,7 +21,7 @@ internal sealed class TrayIcon : IDisposable
     /// <param name="quit">メニューの「sode を終了」で呼ばれる。</param>
     public TrayIcon(Action showLauncher, Action openSnippets, Action openSettings, Action quit)
     {
-        _image = DrawImage();
+        _image = LoadImage();
 
         var menu = new WinForms.ContextMenuStrip();
         _showLauncherItem = new WinForms.ToolStripMenuItem("ランチャーを開く", null, (_, _) => showLauncher());
@@ -70,34 +70,11 @@ internal sealed class TrayIcon : IDisposable
         _image.Dispose();
     }
 
-    private static Drawing.Icon DrawImage()
+    private static Drawing.Icon LoadImage()
     {
-        using var bitmap = new Drawing.Bitmap(32, 32);
-        using (var graphics = Drawing.Graphics.FromImage(bitmap))
-        using (var background = new Drawing.SolidBrush(Drawing.Color.FromArgb(0x2D, 0x6C, 0xDF)))
-        using (var font = new Drawing.Font("Segoe UI", 20, Drawing.FontStyle.Bold, Drawing.GraphicsUnit.Pixel))
-        using (var format = new Drawing.StringFormat
-        {
-            Alignment = Drawing.StringAlignment.Center,
-            LineAlignment = Drawing.StringAlignment.Center,
-        })
-        {
-            graphics.SmoothingMode = Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            graphics.Clear(Drawing.Color.Transparent);
-            graphics.FillEllipse(background, 1, 1, 30, 30);
-            graphics.DrawString("s", font, Drawing.Brushes.White, new Drawing.RectangleF(0, 0, 32, 30), format);
-        }
+        using var stream = typeof(TrayIcon).Assembly.GetManifestResourceStream("Sode.sode.ico")!;
 
-        // GetHicon が作るアイコンは、複製してから自分で破棄する。FromHandle のアイコンは、破棄してもハンドルを解放しない。
-        var handle = bitmap.GetHicon();
-        try
-        {
-            using var borrowed = Drawing.Icon.FromHandle(handle);
-            return (Drawing.Icon)borrowed.Clone();
-        }
-        finally
-        {
-            NativeMethods.DestroyIcon(handle);
-        }
+        // 通知領域は小さいアイコンの大きさで描く。ディスプレイの倍率に合う大きさを .ico から選ぶ。
+        return new Drawing.Icon(stream, WinForms.SystemInformation.SmallIconSize);
     }
 }

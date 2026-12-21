@@ -10,6 +10,8 @@
 	<string>Sode</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<!-- build-app.sh が、コアの版に書き換える。 -->

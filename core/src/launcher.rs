@@ -25,6 +25,9 @@ pub struct Launcher {
 
     /// クリップボードに書くよう返した確定の、書けた後に行うこと。
     pending: Option<Pending>,
+
+    /// 次に出したときに入れる入力。最初の状態で確定して閉じたときだけ入り、出すと消える。
+    retained_query: Option<String>,
 }
 
 /// ランチャーが使う保存先。
@@ -241,7 +244,9 @@ enum Pending {
     /// 確定した履歴の項目を、同じ内容を入れ直して先頭に移し、貼り付ける。
     MoveToFront(Clip),
     Paste,
-    Close,
+
+    /// 最初の状態での確定として閉じる。
+    CloseRetainingQuery,
 }
 
 /// 確定した履歴の項目の内容。
@@ -333,6 +338,7 @@ impl Launcher {
             applications: Vec::new(),
             folders: Vec::new(),
             pending: None,
+            retained_query: None,
         };
         launcher.enter(LauncherMode::Root, stores, now);
 
@@ -365,9 +371,16 @@ impl Launcher {
         self.folders = folders;
     }
 
-    /// 最初の状態にして、入力を空にする。
+    /// 最初の状態にする。
+    ///
+    /// 前に出したときに、最初の状態の行（アプリ・フォルダ・OS の操作・式の結果）を確定して閉じていれば、
+    /// そのときの入力を入れ、一覧を絞って先頭を選ぶ。それ以外は、入力を空にする。
+    /// 入れた入力は、その次に出すときには残らない。
     pub fn open(&mut self, stores: &mut LauncherStores, now: SystemTime) {
-        self.enter(LauncherMode::Root, stores, now);
+        self.mode = LauncherMode::Root;
+        let query = self.retained_query.take().unwrap_or_default();
+
+        self.set_query(stores, query, now);
     }
 
     /// 入力を `query` にして、一覧を絞り直し、先頭を選ぶ。確定できなかった理由は消える。
@@ -474,16 +487,19 @@ impl Launcher {
 
             LauncherRow::Application { application } => {
                 record_opening(stores, &application.id, now);
+                self.retain_query();
                 finished(LauncherAction::OpenApplication { application })
             }
 
             LauncherRow::Folder { folder } => {
                 record_opening(stores, &folder_usage_id(&folder), now);
+                self.retain_query();
                 finished(LauncherAction::OpenFolder { folder })
             }
 
             LauncherRow::Command { command } => {
                 record_opening(stores, command.usage_id(), now);
+                self.retain_query();
                 finished(LauncherAction::Perform { command })
             }
 
@@ -502,7 +518,7 @@ impl Launcher {
             LauncherRow::OpenSnippetManager => finished(LauncherAction::OpenSnippetManager),
 
             LauncherRow::CalculationResult { calculation } => {
-                self.pending = Some(Pending::Close);
+                self.pending = Some(Pending::CloseRetainingQuery);
                 LauncherOutcome::WriteClipboard {
                     content: ClipboardContent::Text {
                         text: calculation.value,
@@ -546,7 +562,10 @@ impl Launcher {
                 finished(LauncherAction::PasteClipboard)
             }
             Pending::Paste => finished(LauncherAction::PasteClipboard),
-            Pending::Close => LauncherOutcome::Finished { action: None },
+            Pending::CloseRetainingQuery => {
+                self.retain_query();
+                LauncherOutcome::Finished { action: None }
+            }
         }
     }
 
@@ -566,6 +585,10 @@ impl Launcher {
         self.mode = mode;
 
         self.set_query(stores, String::new(), now);
+    }
+
+    fn retain_query(&mut self) {
+        self.retained_query = Some(self.query.clone());
     }
 
     fn root_rows(&self, stores: &LauncherStores, now: SystemTime) -> Vec<LauncherRow> {
@@ -2080,6 +2103,141 @@ mod tests {
         assert_eq!(state.query, "");
         assert_eq!(fixture.shown(), ["keyword:cb", "keyword:sp"]);
         assert_eq!(fixture.selected().as_deref(), Some("keyword:cb"));
+    }
+
+    // 前回の入力を残す
+
+    #[test]
+    fn アプリを確定して閉じると_次に出したとき_その入力で絞られ先頭が選ばれる() {
+        let mut fixture = Fixture::apps(vec![app("Notability"), app("Notes"), app("Notion")]);
+        fixture.open();
+        fixture.set_query("not");
+        fixture.launcher.select_next();
+        fixture.confirm();
+
+        fixture.open();
+
+        let state = fixture.state();
+        assert_eq!(state.mode, LauncherMode::Root);
+        assert_eq!(state.query, "not");
+        assert_eq!(fixture.shown()[0], "app:Notes");
+        assert_eq!(fixture.selected().as_deref(), Some("app:Notes"));
+    }
+
+    #[test]
+    fn フォルダを確定して閉じると_次に出したとき_その入力が残る() {
+        let mut fixture = Fixture::new();
+        fixture
+            .launcher
+            .set_folders(vec![folder("Downloads", "/Users/someone/Downloads")]);
+        fixture.open();
+        fixture.set_query("downl");
+        fixture.confirm();
+
+        fixture.open();
+
+        assert_eq!(fixture.state().query, "downl");
+        assert_eq!(fixture.selected().as_deref(), Some("folder:Downloads"));
+    }
+
+    #[test]
+    fn OS_の操作を確定して閉じると_次に出したとき_その入力が残る() {
+        let mut fixture = Fixture::new();
+        fixture.open();
+        fixture.set_query("sleep");
+        fixture.confirm();
+
+        fixture.open();
+
+        assert_eq!(fixture.state().query, "sleep");
+        assert_eq!(fixture.selected().as_deref(), Some("system:Sleep"));
+    }
+
+    #[test]
+    fn 式の結果を確定して閉じると_次に出したとき_その入力が残る() {
+        let mut fixture = Fixture::new();
+        fixture.open();
+        fixture.set_query("1+1");
+        fixture.confirm_and_write();
+
+        fixture.open();
+
+        assert_eq!(fixture.state().query, "1+1");
+        assert_eq!(fixture.selected().as_deref(), Some("calculation:2"));
+    }
+
+    #[test]
+    fn 式の結果をクリップボードに書けなかったときは_入力を残さない() {
+        let mut fixture = Fixture::new();
+        fixture.open();
+        fixture.set_query("1+1");
+        fixture.confirm_and_report(false);
+
+        fixture.open();
+
+        assert_eq!(fixture.state().query, "");
+    }
+
+    #[test]
+    fn 確定せずに出し直すと_空の入力から始まる() {
+        let mut fixture = Fixture::apps(vec![app("Notes")]);
+        fixture.open();
+        fixture.set_query("no");
+
+        fixture.open();
+
+        assert_eq!(fixture.state().query, "");
+        assert_eq!(fixture.shown(), ["keyword:cb", "keyword:sp"]);
+    }
+
+    #[test]
+    fn 残した入力は_一度出すと消える() {
+        let mut fixture = Fixture::apps(vec![app("Notes")]);
+        fixture.open();
+        fixture.set_query("no");
+        fixture.confirm();
+        fixture.open();
+
+        fixture.open();
+
+        assert_eq!(fixture.state().query, "");
+    }
+
+    #[test]
+    fn 履歴の項目を確定して閉じても_入力を残さない() {
+        let mut fixture = Fixture::history(&["apple"]);
+        fixture.enter_history();
+        fixture.set_query("app");
+        fixture.confirm_and_write();
+
+        fixture.open();
+
+        assert_eq!(fixture.state().mode, LauncherMode::Root);
+        assert_eq!(fixture.state().query, "");
+    }
+
+    #[test]
+    fn スニペットを確定して閉じても_入力を残さない() {
+        let mut fixture = Fixture::snippets(&[("挨拶", "こんにちは")]);
+        fixture.enter_snippets();
+        fixture.set_query("挨");
+        fixture.confirm_and_write();
+
+        fixture.open();
+
+        assert_eq!(fixture.state().mode, LauncherMode::Root);
+        assert_eq!(fixture.state().query, "");
+    }
+
+    #[test]
+    fn キーワードで一覧に入ってから閉じても_入力を残さず_最初の状態から始まる() {
+        let mut fixture = Fixture::history(&["a"]);
+        fixture.enter_history();
+
+        fixture.open();
+
+        assert_eq!(fixture.state().mode, LauncherMode::Root);
+        assert_eq!(fixture.state().query, "");
     }
 
     #[test]

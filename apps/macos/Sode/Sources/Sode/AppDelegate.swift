@@ -275,8 +275,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func makeStatusItem() -> NSStatusItem {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        item.button?.image = NSImage(
-            systemSymbolName: "doc.on.clipboard", accessibilityDescription: "sode")
+        // バンドルの Resources にある。色は付けず、メニューバーの明るさに合わせて OS が塗る。
+        let image = NSImage(named: "StatusIcon")
+        image?.isTemplate = true
+        image?.accessibilityDescription = "sode"
+        item.button?.image = image
 
         let menu = NSMenu()
 

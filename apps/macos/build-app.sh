@@ -24,9 +24,10 @@ version=${version##*#}
 version=${version##*@}
 
 rm -rf "$app"
-mkdir -p "$app/Contents/MacOS"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 
 cp "$bin/Sode" "$app/Contents/MacOS/Sode"
+cp "$package/Resources/"* "$app/Contents/Resources/"
 
 cp "$package/Info.plist" "$app/Contents/Info.plist"
 plutil -replace CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
@@ -34,7 +35,6 @@ plutil -replace CFBundleVersion -string "$version" "$app/Contents/Info.plist"
 
 # 署名した後にファイルを足すと、署名が壊れる。
 if [ -n "${SODE_THIRD_PARTY_NOTICES:-}" ]; then
-  mkdir -p "$app/Contents/Resources"
   cp "$SODE_THIRD_PARTY_NOTICES" "$app/Contents/Resources/THIRD-PARTY-NOTICES.md"
 fi
 

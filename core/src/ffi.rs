@@ -436,7 +436,11 @@ impl Launcher {
         self.lock().set_folders(folders);
     }
 
-    /// 最初の状態にして、入力を空にする。確定できなかった理由は消える。
+    /// 最初の状態にする。確定できなかった理由は消える。
+    ///
+    /// 前に出したときに、最初の状態の行（アプリ・フォルダ・OS の操作・式の結果）を確定して閉じていれば、
+    /// そのときの入力を入れ、一覧を絞って先頭を選ぶ。それ以外は、入力を空にする。
+    /// 入れた入力は、その次に出すときには残らない。
     pub fn open(&self) {
         self.update(|launcher, stores, now| launcher.open(stores, now));
     }

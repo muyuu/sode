@@ -12,6 +12,7 @@
 
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>sode.ico</ApplicationIcon>
   </PropertyGroup>
 
   <!-- dotnet publish でだけ効く。WPF とコアの DLL も含めないと、実行ファイルの隣に DLL が残る。 -->
@@ -25,6 +26,11 @@
     <!-- WPF と同じ名前の型（Application、Clipboard など）が多いので、使うところで名前空間を書く。 -->
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 通知領域のアイコンは、実行ファイルのアイコンと同じものを、大きさを選んで読む。 -->
+    <EmbeddedResource Include="sode.ico" LogicalName="Sode.sode.ico" />
   </ItemGroup>
 
   <ItemGroup>
