@@ -8,6 +8,7 @@ final class LauncherPanelController: NSObject {
     private let launcher: Launcher
     private let thumbnails: ImageThumbnails
     private let onFinish: (Launcher.Action) -> Void
+    private let onOpenSettings: () -> Void
 
     private let panel = LauncherPanel(
         contentRect: NSRect(x: 0, y: 0, width: 600, height: 400),
@@ -28,13 +29,17 @@ final class LauncherPanelController: NSObject {
     /// 履歴の画像の項目には、`history` から読んだ縮小した画像を見せる。
     ///
     /// `onFinish` は、確定したものがパネルを閉じて行うことを伴うときに、パネルが閉じた後に呼ばれる。
+    ///
+    /// `onOpenSettings` は、⌘, が押されたときに、パネルが閉じた後に呼ばれる。
     init(
-        launcher: Launcher, history: History, onFinish: @escaping (Launcher.Action) -> Void
+        launcher: Launcher, history: History, onFinish: @escaping (Launcher.Action) -> Void,
+        onOpenSettings: @escaping () -> Void
     ) {
         self.launcher = launcher
         self.thumbnails = ImageThumbnails(
             history: history, fittingPixels: ImageCellView.thumbnailPixels)
         self.onFinish = onFinish
+        self.onOpenSettings = onOpenSettings
 
         super.init()
 
@@ -113,8 +118,14 @@ final class LauncherPanelController: NSObject {
         }
     }
 
+    private func openSettings() {
+        close()
+        onOpenSettings()
+    }
+
     private func setUpPanel() {
         panel.delegate = self
+        panel.onOpenSettings = { [weak self] in self?.openSettings() }
 
         panel.level = .floating
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
@@ -506,7 +517,21 @@ extension LauncherPanelController: NSTableViewDataSource, NSTableViewDelegate {
 
 /// 前面でないアプリのパネルでも、キー入力を受ける。
 private final class LauncherPanel: NSPanel {
+    var onOpenSettings: (() -> Void)?
+
     override var canBecomeKey: Bool { true }
+
+    // ⌘ を伴うキーは、入力欄の doCommandBy には来ない。このアプリは前面にならないので、
+    // メニューバーの項目の「設定…」のキーも効かない。
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        if modifiers == .command, event.charactersIgnoringModifiers == "," {
+            onOpenSettings?()
+            return true
+        }
+
+        return super.performKeyEquivalent(with: event)
+    }
 }
 
 /// フォーカスは入力欄にあるが、上下キーで動かす選択なので、フォーカスがある色で見せる。

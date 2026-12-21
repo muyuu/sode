@@ -94,7 +94,8 @@ internal static class Program
             snippetsFailure = error;
         }
         using var snippets = openedSnippets;
-        var snippetsWindow = snippets is null ? null : new SnippetManagerWindow(new SnippetManager(snippets));
+        using var snippetManager = snippets is null ? null : new SnippetManager(snippets);
+        var snippetsWindow = snippetManager is null ? null : new SnippetManagerWindow(snippetManager);
 
         void ShowSnippets()
         {
@@ -139,6 +140,7 @@ internal static class Program
         }
 
         var settingsWindow = new SettingsWindow(hotKey, appFolders, startup);
+        window.SettingsRequested += settingsWindow.ShowInFront;
 
         void Quit()
         {

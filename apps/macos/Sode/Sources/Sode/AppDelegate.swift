@@ -52,15 +52,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let launcher = Launcher(
             applications: applications, history: history, snippets: openSnippets(),
             appUsage: openAppUsage(), pasteboard: NSPasteboard.general)
-        let launcherPanel = LauncherPanelController(launcher: launcher, history: history) {
-            [weak self] action in
-            switch action {
-            case .openApplication(let application): self?.open(application)
-            case .pasteClipboard: self?.pasteToFrontmostApp()
-            case .openSnippetManager: self?.showSnippets()
-            case .perform(let command): self?.perform(command)
-            }
-        }
+        let launcherPanel = LauncherPanelController(
+            launcher: launcher, history: history,
+            onFinish: { [weak self] action in
+                switch action {
+                case .openApplication(let application): self?.open(application)
+                case .pasteClipboard: self?.pasteToFrontmostApp()
+                case .openSnippetManager: self?.showSnippets()
+                case .perform(let command): self?.perform(command)
+                }
+            },
+            onOpenSettings: { [weak self] in self?.showSettings() })
         self.launcherPanel = launcherPanel
 
         let hotKeySetting = HotKeySetting(

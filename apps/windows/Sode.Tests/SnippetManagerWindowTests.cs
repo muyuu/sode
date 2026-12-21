@@ -3,7 +3,6 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using Sode.Core;
 using Sode.Core.Tests;
-using Sode.Kit;
 
 namespace Sode.Tests;
 
@@ -15,6 +14,8 @@ public class SnippetManagerWindowTests
     private sealed class Fixture : IDisposable
     {
         private readonly TemporaryStore _store = new();
+
+        private readonly SnippetManager _manager;
 
         public Snippets Store { get; }
 
@@ -28,7 +29,8 @@ public class SnippetManagerWindowTests
                 Store.Add(name, body);
             }
 
-            Window = new SnippetManagerWindow(new SnippetManager(Store));
+            _manager = new SnippetManager(Store);
+            Window = new SnippetManagerWindow(_manager);
         }
 
         public ListBox List => Descendants<ListBox>(Window).Single();
@@ -50,6 +52,7 @@ public class SnippetManagerWindowTests
 
         public void Dispose()
         {
+            _manager.Dispose();
             Store.Dispose();
             _store.Dispose();
         }
