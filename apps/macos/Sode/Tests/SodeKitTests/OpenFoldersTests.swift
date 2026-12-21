@@ -1,4 +1,5 @@
 import Foundation
+import SodeCore
 import Testing
 
 @testable import SodeKit
@@ -83,6 +84,30 @@ private func makeFolders(_ storage: FakePreferenceStorage) -> OpenFolders {
     makeFolders(storage).add(projects)
 
     #expect(ApplicationFolders(storage: storage).folders.isEmpty)
+}
+
+@MainActor
+@Test func 登録が変わったときだけ_変わったことを知らせる() {
+    let folders = makeFolders(FakePreferenceStorage())
+    var changes = 0
+    folders.onChange = { changes += 1 }
+
+    folders.add(projects)
+    folders.add(projects)
+    folders.remove(shared)
+    folders.remove(downloads)
+
+    #expect(changes == 2)
+}
+
+@MainActor
+@Test func ランチャーに渡す形は_パスと_Finder_に出る名前() {
+    let folders = OpenFolders(storage: FakePreferenceStorage(), defaults: [projects])
+
+    #expect(
+        folders.launcherFolders == [
+            LauncherFolder(path: "/Users/someone/Projects", name: "Projects")
+        ])
 }
 
 @Test func フォルダには問題が無い() throws {

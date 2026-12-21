@@ -38,6 +38,19 @@ import Testing
     #expect(launcher.confirm() == .finished(action: .openApplication(application: sleepCycle)))
 }
 
+@Test func ランチャーは_渡したフォルダを並べ_確定するとそのフォルダを開くことになる() throws {
+    let store = try TemporaryStore()
+    let launcher = Launcher(
+        history: try History.open(path: store.path), snippets: nil, appUsage: nil)
+    let downloads = LauncherFolder(path: "/Users/someone/Downloads", name: "ダウンロード")
+
+    launcher.setFolders(folders: [downloads])
+    launcher.setQuery(query: "downl")
+
+    #expect(launcher.state().rows == [.folder(folder: downloads)])
+    #expect(launcher.confirm() == .finished(action: .openFolder(folder: downloads)))
+}
+
 @Test func ランチャーで無いファイルの項目を確定すると_理由が状態に入る() throws {
     let store = try TemporaryStore()
     let history = try History.open(path: store.path)

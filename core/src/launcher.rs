@@ -21,6 +21,7 @@ pub struct Launcher {
     confirmation_failure: Option<LauncherConfirmationFailure>,
 
     applications: Vec<LauncherApplication>,
+    folders: Vec<LauncherFolder>,
 
     /// クリップボードに書くよう返した確定の、書けた後に行うこと。
     pending: Option<Pending>,
@@ -88,6 +89,16 @@ pub struct LauncherApplication {
     pub other_names: Vec<String>,
 }
 
+/// ランチャーから開けるフォルダ。
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct LauncherFolder {
+    /// フォルダのフル パス。開くときに OS に渡す。
+    pub path: String,
+
+    /// 一覧に見せる名前。絞り込みでは、`path` の最後の名前でも一致する。
+    pub name: String,
+}
+
 /// ランチャーから行える OS の操作。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum SystemCommand {
@@ -109,6 +120,9 @@ pub enum LauncherRow {
     },
     Application {
         application: LauncherApplication,
+    },
+    Folder {
+        folder: LauncherFolder,
     },
     Command {
         command: SystemCommand,
@@ -190,6 +204,9 @@ pub enum ClipboardContent {
 pub enum LauncherAction {
     /// このアプリを開く。
     OpenApplication { application: LauncherApplication },
+
+    /// このフォルダを開く。
+    OpenFolder { folder: LauncherFolder },
 
     /// クリップボードの内容を、使っていたアプリに貼り付ける。
     PasteClipboard,
@@ -314,6 +331,7 @@ impl Launcher {
             empty_reason: None,
             confirmation_failure: None,
             applications: Vec::new(),
+            folders: Vec::new(),
             pending: None,
         };
         launcher.enter(LauncherMode::Root, stores, now);
@@ -338,6 +356,13 @@ impl Launcher {
     /// 一覧は変えない。次に入力を変えるか出し直したときに、このアプリで並べる。
     pub fn set_applications(&mut self, applications: Vec<LauncherApplication>) {
         self.applications = applications;
+    }
+
+    /// 並べるフォルダを `folders` にする。並びは、同じ強さで一致したときに一覧に出す順。
+    ///
+    /// 一覧は変えない。次に入力を変えるか出し直したときに、このフォルダで並べる。
+    pub fn set_folders(&mut self, folders: Vec<LauncherFolder>) {
+        self.folders = folders;
     }
 
     /// 最初の状態にして、入力を空にする。
@@ -452,6 +477,11 @@ impl Launcher {
                 finished(LauncherAction::OpenApplication { application })
             }
 
+            LauncherRow::Folder { folder } => {
+                record_opening(stores, &folder_usage_id(&folder), now);
+                finished(LauncherAction::OpenFolder { folder })
+            }
+
             LauncherRow::Command { command } => {
                 record_opening(stores, command.usage_id(), now);
                 finished(LauncherAction::Perform { command })
@@ -563,6 +593,14 @@ impl Launcher {
                     .cloned()
                     .collect(),
             })
+            .chain(self.folders.iter().map(|folder| {
+                AppCandidate {
+                    id: folder_usage_id(folder),
+                    names: std::iter::once(folder.name.clone())
+                        .chain(last_name(&folder.path))
+                        .collect(),
+                }
+            }))
             .chain(SystemCommand::ALL.iter().map(|command| {
                 AppCandidate {
                     id: command.usage_id().to_string(),
@@ -582,16 +620,23 @@ impl Launcher {
             }
         };
 
-        let matched = ranked
-            .into_iter()
-            .map(|index| match self.applications.get(index) {
-                Some(application) => LauncherRow::Application {
-                    application: application.clone(),
-                },
-                None => LauncherRow::Command {
-                    command: SystemCommand::ALL[index - self.applications.len()],
-                },
-            });
+        let applications = self.applications.len();
+        let folders = applications + self.folders.len();
+        let matched = ranked.into_iter().map(|index| {
+            if index < applications {
+                LauncherRow::Application {
+                    application: self.applications[index].clone(),
+                }
+            } else if index < folders {
+                LauncherRow::Folder {
+                    folder: self.folders[index - applications].clone(),
+                }
+            } else {
+                LauncherRow::Command {
+                    command: SystemCommand::ALL[index - folders],
+                }
+            }
+        });
 
         calculation_rows(&self.query)
             .into_iter()
@@ -650,6 +695,18 @@ fn record_opening(stores: &mut LauncherStores, id: &str, now: SystemTime) {
     }
 }
 
+/// フォルダを開いた記録に使う識別子。アプリの識別子と同じパスでも、重ならない。
+fn folder_usage_id(folder: &LauncherFolder) -> String {
+    format!("folder:{}", folder.path)
+}
+
+/// `path` の最後の名前。ドライブやボリュームの直下のように、名前の無いパスでは無い。
+fn last_name(path: &str) -> Option<String> {
+    Path::new(path)
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+}
+
 fn calculation_rows(query: &str) -> Vec<LauncherRow> {
     let row = match calculate(query) {
         Ok(calculation) => LauncherRow::CalculationResult { calculation },
@@ -691,6 +748,13 @@ mod tests {
         }
     }
 
+    fn folder(name: &str, path: &str) -> LauncherFolder {
+        LauncherFolder {
+            path: path.to_string(),
+            name: name.to_string(),
+        }
+    }
+
     fn png(width: u8, height: u8) -> Vec<u8> {
         let mut png = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR".to_vec();
         png.extend_from_slice(&[0, 0, 0, width, 0, 0, 0, height]);
@@ -709,6 +773,7 @@ mod tests {
         match row {
             LauncherRow::Keyword { keyword } => format!("keyword:{}", keyword.word),
             LauncherRow::Application { application } => format!("app:{}", application.name),
+            LauncherRow::Folder { folder } => format!("folder:{}", folder.name),
             LauncherRow::Command { command } => format!("system:{command:?}"),
             LauncherRow::HistoryEntry { entry } => describe_entry(entry),
             LauncherRow::SnippetEntry { snippet } => format!("snippet:{}", snippet.name),
@@ -1144,6 +1209,125 @@ mod tests {
                 }))
             );
         }
+    }
+
+    // 開くフォルダ
+
+    #[test]
+    fn フォルダは_名前に一致すると_アプリとOS_の操作と並ぶ() {
+        let mut fixture = Fixture::apps(vec![app("Downie")]);
+        fixture
+            .launcher
+            .set_folders(vec![folder("Downloads", "/Users/someone/Downloads")]);
+        fixture.open();
+
+        fixture.set_query("dow");
+
+        assert_eq!(
+            fixture.shown(),
+            ["app:Downie", "folder:Downloads", "system:ShutDown"]
+        );
+    }
+
+    #[test]
+    fn フォルダは_見せる名前でも_パスの最後の名前でも一致する() {
+        let mut fixture = Fixture::new();
+        fixture
+            .launcher
+            .set_folders(vec![folder("ダウンロード", "/Users/someone/Downloads")]);
+        fixture.open();
+
+        fixture.set_query("ダウンロ");
+        assert_eq!(fixture.shown(), ["folder:ダウンロード"]);
+
+        fixture.set_query("downloads");
+        assert_eq!(fixture.shown(), ["folder:ダウンロード"]);
+    }
+
+    #[test]
+    fn 入力が空のときは_フォルダは並ばない() {
+        let mut fixture = Fixture::new();
+        fixture
+            .launcher
+            .set_folders(vec![folder("Downloads", "/Users/someone/Downloads")]);
+        fixture.open();
+
+        assert_eq!(fixture.shown(), ["keyword:cb", "keyword:sp"]);
+    }
+
+    #[test]
+    fn フォルダを確定すると_閉じてそのフォルダを開くことになる() {
+        let downloads = folder("Downloads", "/Users/someone/Downloads");
+        let mut fixture = Fixture::new();
+        fixture.launcher.set_folders(vec![downloads.clone()]);
+        fixture.open();
+        fixture.set_query("downl");
+
+        assert_eq!(
+            fixture.confirm(),
+            finished(Some(LauncherAction::OpenFolder { folder: downloads }))
+        );
+    }
+
+    #[test]
+    fn 開いたフォルダは_次から上に並ぶ() {
+        let mut fixture = Fixture::apps(vec![app("Downie")]);
+        fixture
+            .launcher
+            .set_folders(vec![folder("Downloads", "/Users/someone/Downloads")]);
+        fixture.open();
+        fixture.set_query("dow");
+        fixture.launcher.select_next();
+        fixture.confirm();
+
+        fixture.open();
+        fixture.set_query("dow");
+
+        assert_eq!(
+            fixture.shown(),
+            ["folder:Downloads", "app:Downie", "system:ShutDown"]
+        );
+    }
+
+    #[test]
+    fn フォルダを開いた記録は_同じパスのアプリの並びに効かない() {
+        let tools = LauncherApplication {
+            id: "/Users/someone/Tools".to_string(),
+            name: "Tools".to_string(),
+            other_names: vec![],
+        };
+        let mut fixture = Fixture::apps(vec![tools]);
+        fixture
+            .launcher
+            .set_folders(vec![folder("Tools", "/Users/someone/Tools")]);
+        fixture.open();
+        fixture.set_query("tools");
+        assert_eq!(fixture.shown(), ["app:Tools", "folder:Tools"]);
+
+        fixture.launcher.select_next();
+        fixture.confirm();
+        fixture.open();
+        fixture.set_query("tools");
+
+        assert_eq!(fixture.shown(), ["folder:Tools", "app:Tools"]);
+    }
+
+    #[test]
+    fn 開いた記録を使えないときも_フォルダは名前で並び_開ける() {
+        let downloads = folder("Downloads", "/Users/someone/Downloads");
+        let mut fixture = Fixture::with(Options {
+            has_app_usage: false,
+            ..Options::default()
+        });
+        fixture.launcher.set_folders(vec![downloads.clone()]);
+        fixture.open();
+        fixture.set_query("downl");
+
+        assert_eq!(fixture.shown(), ["folder:Downloads"]);
+        assert_eq!(
+            fixture.confirm(),
+            finished(Some(LauncherAction::OpenFolder { folder: downloads }))
+        );
     }
 
     // OS の操作

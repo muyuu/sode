@@ -67,10 +67,11 @@ final class KeywordCellView: RowCellView {
     }
 }
 
-/// アプリか OS の操作の、アイコンと名前。
+/// アプリ・フォルダ・OS の操作の、アイコンと名前。フォルダには、アプリと見分ける印を添える。
 final class ApplicationCellView: RowCellView {
     private let iconView = NSImageView()
     private let nameLabel = NSTextField(labelWithString: "")
+    private let kindLabel = NSTextField(labelWithString: "フォルダ")
 
     required init() {
         super.init()
@@ -81,7 +82,11 @@ final class ApplicationCellView: RowCellView {
         nameLabel.lineBreakMode = .byTruncatingTail
         nameLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        for view in [iconView, nameLabel] {
+        kindLabel.font = .systemFont(ofSize: 11)
+        kindLabel.setContentHuggingPriority(.required, for: .horizontal)
+        kindLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        for view in [iconView, nameLabel, kindLabel] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
@@ -92,14 +97,31 @@ final class ApplicationCellView: RowCellView {
             iconView.heightAnchor.constraint(equalToConstant: 22),
 
             nameLabel.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 8),
-            nameLabel.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -4),
             nameLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
+
+            kindLabel.leadingAnchor.constraint(
+                greaterThanOrEqualTo: nameLabel.trailingAnchor, constant: 8),
+            kindLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
+            kindLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
     }
 
     func show(_ application: LauncherApplication) {
         iconView.image = NSWorkspace.shared.icon(forFile: application.id)
         nameLabel.stringValue = application.name
+        kindLabel.isHidden = true
+
+        updateColors()
+    }
+
+    func show(_ folder: LauncherFolder) {
+        // 無いフォルダでは、Finder の一般的なフォルダのアイコンにする。
+        iconView.image =
+            FileManager.default.fileExists(atPath: folder.path)
+            ? NSWorkspace.shared.icon(forFile: folder.path)
+            : NSImage(named: NSImage.folderName)
+        nameLabel.stringValue = folder.name
+        kindLabel.isHidden = false
 
         updateColors()
     }
@@ -116,6 +138,7 @@ final class ApplicationCellView: RowCellView {
             }
         iconView.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
         nameLabel.stringValue = command.name
+        kindLabel.isHidden = true
 
         updateColors()
     }
@@ -123,6 +146,7 @@ final class ApplicationCellView: RowCellView {
     override func updateColors() {
         let color: NSColor = isSelected ? .alternateSelectedControlTextColor : .labelColor
         nameLabel.textColor = color
+        kindLabel.textColor = isSelected ? .alternateSelectedControlTextColor : .secondaryLabelColor
         // アプリのアイコンは色を持つので変わらない。記号のアイコンだけが、文字と同じ色になる。
         iconView.contentTintColor = color
     }
