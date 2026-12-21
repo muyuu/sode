@@ -118,21 +118,21 @@ internal sealed class LauncherRowList : ListBox
 
     private UIElement Present(LauncherRow row, ListBoxItem container) => row switch
     {
-        LauncherRow.Keyword keyword => PresentKeyword(keyword.Value),
-        LauncherRow.App app => PresentApp(app.Value),
-        LauncherRow.HistoryEntry entry => entry.Value.Content switch
+        LauncherRow.Keyword keyword => PresentKeyword(keyword.KeywordValue),
+        LauncherRow.Application application => PresentApp(application.ApplicationValue),
+        LauncherRow.HistoryEntry entry => entry.Entry.Content switch
         {
             Content.Text text => PresentText(EntrySummary.Of(text.TextValue)),
-            Content.Image image => PresentImage(entry.Value.Id, image, container),
+            Content.Image image => PresentImage(entry.Entry.Id, image, container),
             Content.Files files => PresentFiles(FilesSummary.Of(files.Paths)),
             _ => throw new ArgumentOutOfRangeException(nameof(row)),
         },
-        LauncherRow.SnippetEntry snippet => PresentSnippet(snippet.Value),
+        LauncherRow.SnippetEntry snippet => PresentSnippet(snippet.Snippet),
         LauncherRow.OpenSnippetManager => PresentNamed(
             "スニペットはまだありません", Line("スニペットの管理を開いて、追加する")),
-        LauncherRow.CalculationResult result => PresentCalculation(ResultText(result.Value)),
+        LauncherRow.CalculationResult result => PresentCalculation(ResultText(result.Calculation)),
         LauncherRow.CalculationFailure failure => PresentCalculation(FailureText(failure.Problem)),
-        LauncherRow.Command command => PresentCommand(command.Value),
+        LauncherRow.Command command => PresentCommand(command.CommandValue),
         _ => throw new ArgumentOutOfRangeException(nameof(row)),
     };
 
@@ -156,7 +156,7 @@ internal sealed class LauncherRowList : ListBox
         return panel;
     }
 
-    private UIElement PresentApp(InstalledApp app)
+    private UIElement PresentApp(LauncherApplication app)
     {
         var icon = new Image
         {
@@ -166,7 +166,7 @@ internal sealed class LauncherRowList : ListBox
             VerticalAlignment = VerticalAlignment.Center,
         };
         RenderOptions.SetBitmapScalingMode(icon, BitmapScalingMode.HighQuality);
-        _icons.Load(app, source => icon.Source = source);
+        _icons.Load(app.Id, source => icon.Source = source);
 
         var panel = new DockPanel();
         DockPanel.SetDock(icon, Dock.Left);
@@ -181,8 +181,8 @@ internal sealed class LauncherRowList : ListBox
         var icon = Glyph(command switch
         {
             SystemCommand.Sleep => MoonGlyph,
-            SystemCommand.Lock => LockGlyph,
-            SystemCommand.SignOut => PersonGlyph,
+            SystemCommand.LockScreen => LockGlyph,
+            SystemCommand.LogOut => PersonGlyph,
             SystemCommand.Restart => RefreshGlyph,
             SystemCommand.ShutDown => PowerGlyph,
             SystemCommand.ToggleMute => MuteGlyph,

@@ -13,19 +13,19 @@ internal sealed class AppIcons
     private readonly Dispatcher _dispatcher = Dispatcher.CurrentDispatcher;
 
     /// <summary>
-    /// <paramref name="app"/> のアイコンを <paramref name="show"/> に渡す。
+    /// <see cref="InstalledApp.Id"/> が <paramref name="appId"/> のアプリのアイコンを <paramref name="show"/> に渡す。
     /// </summary>
     /// <remarks>
     /// 読み終えているときは戻る前に、そうでないときは読み終えてから、UI のスレッドで呼ぶ。
     /// アイコンを得られないアプリでは呼ばない。
     /// </remarks>
-    public void Load(InstalledApp app, Action<ImageSource> show)
+    public void Load(string appId, Action<ImageSource> show)
     {
-        if (!_icons.TryGetValue(app.Id, out var loading))
+        if (!_icons.TryGetValue(appId, out var loading))
         {
             // 読むのに時間のかかるアイコンがあるので、キー入力を止めないよう、UI のスレッドの外で読む。
-            loading = Task.Run(() => StaThread.Run(() => ShellApps.LoadIcon(app, IconSize)));
-            _icons[app.Id] = loading;
+            loading = Task.Run(() => StaThread.Run(() => ShellApps.LoadIcon(appId, IconSize)));
+            _icons[appId] = loading;
         }
 
         if (loading.IsCompletedSuccessfully)

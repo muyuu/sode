@@ -10,6 +10,7 @@ use std::time::SystemTime;
 
 use crate::{AppCandidate, AppUsageError, app_usage};
 use crate::{Entry, EntryId, HistoryError, history};
+use crate::{LauncherApplication, LauncherOutcome, LauncherState, LauncherStores, launcher};
 use crate::{Snippet, SnippetError, SnippetId, snippets};
 use crate::{SnippetManagerState, snippet_manager};
 
@@ -365,6 +366,169 @@ impl SnippetManager {
     }
 }
 
+/// ランチャーを出してから、何かを確定するか閉じるまでの状態。
+///
+/// 画面は、出すたびに `open` を呼び、入力を `set_query` と選択の操作で渡して、その後の `state` を
+/// 描く。操作から戻った時点で、状態は変わり終えている。`state` で取った値は、次に描くまでの
+/// 描画にだけ使い、持ち続けない。確定せずに閉じるときは、何も呼ばなくてよい。
+///
+/// `confirm` が `LauncherOutcome::WriteClipboard` を返したら、その内容をクリップボードに書き、
+/// 書けたかを `complete_confirmation` で伝える。確定は、そこで終わる。
+///
+/// どのスレッドからでも呼べる。操作は 1 つずつ順に行われる。
+#[derive(uniffi::Object)]
+pub struct Launcher {
+    history: Arc<History>,
+    snippets: Option<Arc<Snippets>>,
+    app_usage: Option<Arc<AppUsage>>,
+    inner: Mutex<launcher::Launcher>,
+}
+
+#[uniffi::export]
+impl Launcher {
+    /// 最初の状態で、入力が空のランチャーを作る。アプリは、`set_applications` で渡すまで無い。
+    ///
+    /// 履歴の項目は `history` から、スニペットは `snippets` から並べる。確定したアプリと OS の操作は
+    /// `app_usage` に記録し、よく開くものを上に並べる。どれも、他で使っていてもよい。
+    /// `snippets` と `app_usage` は、開けなかったときに無しで渡す。スニペットの一覧は使えないことを示し、
+    /// アプリと OS の操作は名前だけで並ぶ。
+    #[uniffi::constructor]
+    pub fn new(
+        history: Arc<History>,
+        snippets: Option<Arc<Snippets>>,
+        app_usage: Option<Arc<AppUsage>>,
+    ) -> Self {
+        let inner = with_stores(
+            &history,
+            snippets.as_deref(),
+            app_usage.as_deref(),
+            |stores| launcher::Launcher::new(stores, SystemTime::now()),
+        );
+
+        Self {
+            history,
+            snippets,
+            app_usage,
+            inner: Mutex::new(inner),
+        }
+    }
+
+    /// 描くための状態を返す。
+    pub fn state(&self) -> LauncherState {
+        self.lock().state()
+    }
+
+    /// 並べるアプリを `applications` にする。並びは、同じ強さで一致したときに一覧に出す順。
+    ///
+    /// 一覧は変えない。次に入力を変えるか出し直したときに、このアプリで並べる。
+    /// アプリの一覧が変わるたびに呼ぶ。
+    pub fn set_applications(&self, applications: Vec<LauncherApplication>) {
+        self.lock().set_applications(applications);
+    }
+
+    /// 最初の状態にして、入力を空にする。確定できなかった理由は消える。
+    pub fn open(&self) {
+        self.update(|launcher, stores, now| launcher.open(stores, now));
+    }
+
+    /// 入力を `query` にして、一覧を絞り直し、先頭を選ぶ。確定できなかった理由は消える。
+    ///
+    /// 最初の状態では、アプリと OS の操作を名前で絞り、よく開くものを上に並べる。入力が空の間は
+    /// それらを並べず、キーワードを並べる。入力がキーワードそのもののときは、そのキーワードを
+    /// アプリより上に並べる。入力が式のときは、その結果か、結果を出せない理由を、先頭に並べる。
+    /// 履歴の一覧では、履歴の検索で絞る。
+    /// スニペットの一覧では、そのときのスニペットを、名前と本文の検索で絞る。
+    /// スニペットが 1 つも無いときは、入力によらず、管理を開く行だけを並べる。
+    pub fn set_query(&self, query: String) {
+        self.update(|launcher, stores, now| launcher.set_query(stores, query, now));
+    }
+
+    /// 選択を 1 つ下の行へ動かす。最後の行を選んでいるときは動かない。
+    pub fn select_next(&self) {
+        self.lock().select_next();
+    }
+
+    /// 選択を 1 つ上の行へ動かす。先頭の行を選んでいるときは動かない。
+    pub fn select_previous(&self) {
+        self.lock().select_previous();
+    }
+
+    /// `index` の位置の行を選ぶ。範囲の外のときは何もしない。確定できなかった理由は消える。
+    pub fn select(&self, index: u32) {
+        self.lock().select(index as usize);
+    }
+
+    /// 選ばれている行を確定する。行が無いときは、何もせずに `LauncherOutcome::Nothing` を返す。
+    ///
+    /// 確定したアプリと OS の操作は、開いた記録に入れる。記録できなくても確定する。
+    /// 履歴の項目・スニペット・式の結果は、クリップボードに書く内容を返す。
+    /// 履歴の項目のファイルが 1 つでも無いとき、画像のデータを読めないときは、何も変えずに
+    /// `Nothing` を返し、理由が `state` の `confirmation_failure` に入る。
+    /// あるかを確かめられないだけのファイルは、あるものとして扱う。
+    /// 結果を出せない式の行も、`Nothing` を返す。
+    pub fn confirm(&self) -> LauncherOutcome {
+        self.update(|launcher, stores, now| launcher.confirm(stores, now))
+    }
+
+    /// `LauncherOutcome::WriteClipboard` の内容を書けたかを受け取り、確定を終える。
+    ///
+    /// 書けたときは、確定した履歴の項目を先頭に移し、閉じることを返す。先頭に移せなくても閉じる。
+    /// 書けなかったときと、書くよう返した後に他の操作をしたときは、何も変えずに
+    /// `LauncherOutcome::Nothing` を返す。
+    pub fn complete_confirmation(&self, clipboard_written: bool) -> LauncherOutcome {
+        self.update(|launcher, stores, now| {
+            launcher.complete_confirmation(stores, clipboard_written, now)
+        })
+    }
+
+    /// 入力が空のときに、最初の状態へ戻る。戻ったら `true`。
+    ///
+    /// 入力が残っているときと、最初の状態にいるときは、何もせずに `false` を返す。
+    pub fn leave_mode(&self) -> bool {
+        self.update(|launcher, stores, now| launcher.leave_mode(stores, now))
+    }
+}
+
+impl Launcher {
+    // 保存先の錠は、この錠を取った後に取る。逆の順で取る処理を作らない。
+    fn lock(&self) -> MutexGuard<'_, launcher::Launcher> {
+        self.inner
+            .lock()
+            .expect("ランチャーの操作が途中でパニックしている")
+    }
+
+    fn update<R>(
+        &self,
+        operation: impl FnOnce(&mut launcher::Launcher, &mut LauncherStores, SystemTime) -> R,
+    ) -> R {
+        let mut launcher = self.lock();
+
+        with_stores(
+            &self.history,
+            self.snippets.as_deref(),
+            self.app_usage.as_deref(),
+            |stores| operation(&mut launcher, stores, SystemTime::now()),
+        )
+    }
+}
+
+fn with_stores<R>(
+    history: &History,
+    snippets: Option<&Snippets>,
+    app_usage: Option<&AppUsage>,
+    operation: impl FnOnce(&mut LauncherStores) -> R,
+) -> R {
+    let mut history = history.lock();
+    let snippets = snippets.map(Snippets::lock);
+    let mut app_usage = app_usage.map(AppUsage::lock);
+
+    operation(&mut LauncherStores {
+        history: &mut history,
+        snippets: snippets.as_deref(),
+        app_usage: app_usage.as_deref_mut(),
+    })
+}
+
 /// ランチャーからアプリを開いた記録。
 ///
 /// 内容は保存先のファイルに書かれ、同じパスで開き直すと元のまま戻る。
@@ -596,6 +760,71 @@ mod tests {
 
         assert_eq!(snippets.all()[0].body, "2");
         assert!(!manager.state().has_unsaved_changes);
+    }
+
+    #[test]
+    fn ランチャーで確定した履歴の項目は_書けたと伝えると_共有している履歴の先頭に移る() {
+        let dir = tempfile::tempdir().unwrap();
+        let history = Arc::new(History::open(store_path(&dir)).unwrap());
+        history.add("a".to_string(), at(1)).unwrap();
+        history.add("b".to_string(), at(2)).unwrap();
+        let launcher = Launcher::new(Arc::clone(&history), None, None);
+
+        launcher.set_query("cb".to_string());
+        assert_eq!(launcher.confirm(), LauncherOutcome::EnteredMode);
+        launcher.select_next();
+        assert_eq!(
+            launcher.confirm(),
+            LauncherOutcome::WriteClipboard {
+                content: crate::ClipboardContent::Text {
+                    text: "a".to_string(),
+                    excluded_from_history: false
+                }
+            }
+        );
+        assert_eq!(texts(history.entries()), ["b", "a"]);
+
+        assert_eq!(
+            launcher.complete_confirmation(true),
+            LauncherOutcome::Finished {
+                action: Some(crate::LauncherAction::PasteClipboard)
+            }
+        );
+        assert_eq!(texts(history.entries()), ["a", "b"]);
+    }
+
+    #[test]
+    fn ランチャーは_渡したアプリと_開いた記録で並べる() {
+        let dir = tempfile::tempdir().unwrap();
+        let history = Arc::new(History::open(store_path(&dir)).unwrap());
+        let path = dir.path().join("usage.db");
+        let usage = Arc::new(AppUsage::open(path.to_str().unwrap().to_string()).unwrap());
+        usage
+            .record("/Applications/Notion.app", SystemTime::now())
+            .unwrap();
+        let launcher = Launcher::new(history, None, Some(usage));
+
+        launcher.set_applications(
+            ["Notes", "Notion"]
+                .map(|name| LauncherApplication {
+                    id: format!("/Applications/{name}.app"),
+                    name: name.to_string(),
+                    other_names: vec![],
+                })
+                .to_vec(),
+        );
+        launcher.set_query("no".to_string());
+
+        let names: Vec<_> = launcher
+            .state()
+            .rows
+            .into_iter()
+            .map(|row| match row {
+                crate::LauncherRow::Application { application } => application.name,
+                row => panic!("アプリでない: {row:?}"),
+            })
+            .collect();
+        assert_eq!(names, ["Notion", "Notes"]);
     }
 
     #[test]

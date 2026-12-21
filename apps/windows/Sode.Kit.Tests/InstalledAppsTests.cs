@@ -88,6 +88,22 @@ public class InstalledAppsTests
     }
 
     [Fact]
+    public async Task 並ぶアプリが変わったときだけ_知らせる()
+    {
+        IReadOnlyList<InstalledApp> installed = [new("a", "Notes")];
+        var apps = new InstalledApps(() => installed);
+        var notified = new List<string[]>();
+        apps.Changed += () => notified.Add(Names(apps));
+
+        await apps.RefreshAsync();
+        await apps.RefreshAsync();
+        installed = [new("a", "Notes"), new("b", "Maps")];
+        await apps.RefreshAsync();
+
+        Assert.Equal(new[] { new[] { "Notes" }, new[] { "Maps", "Notes" } }, notified);
+    }
+
+    [Fact]
     public async Task 探すのに失敗したら_前の一覧のまま残る()
     {
         var fails = false;

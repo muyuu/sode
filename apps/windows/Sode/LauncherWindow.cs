@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using Sode.Core;
 using Sode.Kit;
 
 namespace Sode;
@@ -14,6 +15,8 @@ namespace Sode;
 internal sealed class LauncherWindow : Window
 {
     private readonly Launcher _launcher;
+    private readonly InstalledApps _apps;
+    private readonly IClipboard _clipboard;
     private readonly Action<LauncherAction, IntPtr> _onFinish;
 
     private readonly TextBlock _modeTitle = new();
@@ -31,15 +34,19 @@ internal sealed class LauncherWindow : Window
     /// <summary>ランチャーを出したときの、日本語入力などのオンとオフ。出していないときは <c>null</c>。</summary>
     private InputMethodState? _previousImeState;
 
+    /// <param name="apps">出すたびに、探し直しを始める。</param>
+    /// <param name="clipboard">確定したものの内容を書く。</param>
     /// <param name="onFinish">
     /// 確定したものに、ウインドウを閉じた後に行うことがあるときに、閉じてから呼ばれる。
     /// 2 つ目の引数は、ランチャーを出す前に使われていたウインドウ。無いときは 0。
     /// </param>
     public LauncherWindow(
-        Launcher launcher, AppIcons icons, ImageThumbnails<ImageSource> thumbnails,
-        Action<LauncherAction, IntPtr> onFinish)
+        Launcher launcher, InstalledApps apps, IClipboard clipboard, AppIcons icons,
+        ImageThumbnails<ImageSource> thumbnails, Action<LauncherAction, IntPtr> onFinish)
     {
         _launcher = launcher;
+        _apps = apps;
+        _clipboard = clipboard;
         _onFinish = onFinish;
         _list = new LauncherRowList(icons, thumbnails);
 
@@ -150,8 +157,10 @@ internal sealed class LauncherWindow : Window
             _previousWindow = NativeMethods.GetForegroundWindow();
         }
 
+        // 入れたばかりのアプリは、打ち終える頃には並ぶ。出すのを探し終わるまで待たせない。
+        _apps.Reload();
         _launcher.Open();
-        Render();
+        Render(rowsChanged: true);
 
         if (_handle == IntPtr.Zero)
         {
@@ -203,7 +212,7 @@ internal sealed class LauncherWindow : Window
         }
 
         _launcher.SetQuery(_input.Text);
-        Render();
+        Render(rowsChanged: true);
     }
 
     // 変換中の Enter や上下、Backspace は、入力メソッドが受けて、ここには別のキー（ImeProcessed）として来る。
@@ -239,7 +248,7 @@ internal sealed class LauncherWindow : Window
                 break;
 
             case Key.Back when _input.Text.Length == 0 && _launcher.LeaveMode():
-                Render();
+                Render(rowsChanged: true);
                 break;
 
             default:
@@ -262,18 +271,23 @@ internal sealed class LauncherWindow : Window
             return;
         }
 
-        _launcher.Select(_list.ItemContainerGenerator.IndexFromContainer(container));
+        var index = _list.ItemContainerGenerator.IndexFromContainer(container);
+        if (index < 0)
+        {
+            return;
+        }
+
+        _launcher.Select((uint)index);
         Confirm();
         e.Handled = true;
     }
 
     private void Confirm()
     {
-        switch (_launcher.Confirm())
+        switch (_launcher.Confirm(_clipboard))
         {
-            case LauncherOutcome.Nothing:
             case LauncherOutcome.EnteredMode:
-                Render();
+                Render(rowsChanged: true);
                 break;
 
             case LauncherOutcome.Finished finished:
@@ -284,25 +298,35 @@ internal sealed class LauncherWindow : Window
                     _onFinish(action, previousWindow);
                 }
                 break;
+
+            default:
+                Render();
+                break;
         }
     }
 
-    private void Render()
+    /// <param name="rowsChanged">
+    /// 最後に描いてから、行が変わったかもしれない。行は、入力・モード・出し直しでだけ変わる。
+    /// <c>false</c> のときは、一覧を作り直さない。
+    /// </param>
+    private void Render(bool rowsChanged = false)
     {
+        var state = _launcher.State();
+
         // ここで入力欄を書き換えたことを、入力として扱わない。
         _rendering = true;
         try
         {
-            if (_input.Text != _launcher.Query)
+            if (_input.Text != state.Query)
             {
-                _input.Text = _launcher.Query;
+                _input.Text = state.Query;
             }
 
-            var title = LauncherRowList.TitleOf(_launcher.Mode);
+            var title = LauncherRowList.TitleOf(state.Mode);
             _modeTitle.Text = title;
             _modeBadge.Visibility = title.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
 
-            _placeholder.Text = _launcher.Mode switch
+            _placeholder.Text = state.Mode switch
             {
                 LauncherMode.Root => "アプリの名前、キーワード、または式",
                 LauncherMode.History => "履歴を検索（空のときに Backspace で戻る）",
@@ -312,20 +336,20 @@ internal sealed class LauncherWindow : Window
             _placeholder.Visibility =
                 _input.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
 
-            if (!ReferenceEquals(_list.ItemsSource, _launcher.Rows))
+            if (rowsChanged)
             {
-                _list.Expression = _launcher.Query;
-                _list.ItemsSource = _launcher.Rows;
+                _list.Expression = state.Query;
+                _list.ItemsSource = state.Rows;
             }
-            _list.SelectedIndex = _launcher.SelectedIndex ?? -1;
+            _list.SelectedIndex = state.SelectedIndex is { } index ? (int)index : -1;
 
-            ShowNotice(_launcher.ConfirmationFailure is { } failure ? $"⚠ {MessageOf(failure)}" : "");
+            ShowNotice(state.ConfirmationFailure is { } failure ? $"⚠ {MessageOf(failure)}" : "");
             if (_list.SelectedItem is { } selected)
             {
                 _list.ScrollIntoView(selected);
             }
 
-            _empty.Text = (_launcher.Mode, _launcher.EmptyReason) switch
+            _empty.Text = (state.Mode, state.EmptyReason) switch
             {
                 (_, null) => "",
                 (LauncherMode.Root, _) => "一致するアプリはありません",
@@ -375,8 +399,8 @@ internal sealed class LauncherWindow : Window
                     return $"{name}が見つからないため、貼り付けられません";
                 }
 
-                var names = missing.Count == 1 ? name : $"{name}など";
-                return $"{total} 件のうち {missing.Count} 件（{names}）が見つからないため、貼り付けられません";
+                var names = missing.Length == 1 ? name : $"{name}など";
+                return $"{total} 件のうち {missing.Length} 件（{names}）が見つからないため、貼り付けられません";
 
             default:
                 throw new ArgumentOutOfRangeException(nameof(failure));
