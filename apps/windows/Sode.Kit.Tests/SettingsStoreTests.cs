@@ -132,6 +132,52 @@ public class SettingsStoreTests
     }
 
     [Fact]
+    public void 開くフォルダは_読み直しても残り_空の登録も空のまま残る()
+    {
+        using var directory = new TemporaryStore();
+        var store = new SettingsStore(PathIn(directory));
+        Assert.Null(store.Current.OpenFolders);
+
+        store.Update(settings => settings with { OpenFolders = [@"C:\道具", @"D:\Projects"] });
+        Assert.Equal(
+            new[] { @"C:\道具", @"D:\Projects" }, new SettingsStore(PathIn(directory)).Current.OpenFolders);
+
+        store.Update(settings => settings with { OpenFolders = [] });
+        var reopened = new SettingsStore(PathIn(directory)).Current.OpenFolders;
+        Assert.NotNull(reopened);
+        Assert.Empty(reopened);
+    }
+
+    [Theory]
+    [InlineData("\"C:\\\\Tools\"")]
+    [InlineData("[1, 2]")]
+    [InlineData("null")]
+    public void 保存された開くフォルダが壊れていても_それだけが保存していない扱いになり_ほかの設定は残る(string openFolders)
+    {
+        using var directory = new TemporaryStore();
+        File.WriteAllText(
+            PathIn(directory),
+            $$"""{ "appFolders": [{ "path": "C:\\Tools" }], "openFolders": {{openFolders}} }""");
+
+        var store = new SettingsStore(PathIn(directory));
+
+        Assert.Null(store.Current.OpenFolders);
+        Assert.Single(store.Current.AppFolders);
+    }
+
+    [Fact]
+    public void 開くフォルダの空のパスは_読み飛ばす()
+    {
+        using var directory = new TemporaryStore();
+        File.WriteAllText(
+            PathIn(directory), """{ "openFolders": ["C:\\Tools", " ", null] }""");
+
+        var store = new SettingsStore(PathIn(directory));
+
+        Assert.Equal(new[] { @"C:\Tools" }, store.Current.OpenFolders);
+    }
+
+    [Fact]
     public void 保存できなくても_変更は効き_保存できなかったことが分かる()
     {
         using var directory = new TemporaryStore();
