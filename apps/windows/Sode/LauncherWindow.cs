@@ -176,6 +176,9 @@ internal sealed class LauncherWindow : Window
         Activate();
         _input.Focus();
 
+        // 前回の入力が残っているときは、打つと全体が置き換わるようにする。
+        _input.SelectAll();
+
         _previousImeState ??= InputMethod.Current.ImeState;
         InputMethod.Current.ImeState = InputMethodState.Off;
     }
