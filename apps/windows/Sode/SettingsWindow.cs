@@ -33,9 +33,8 @@ internal sealed class SettingsWindow : ResidentWindow
 
         var detail = new Grid();
         AddPane(detail, "一般", new HotKeySection(hotKey) { Margin = new Thickness(0, 0, 0, 28) }, startupSection);
-        AddPane(
-            detail, "アプリ", new AppFolderSection(appFolders) { Margin = new Thickness(0, 0, 0, 28) },
-            new OpenFolderSection(openFolders));
+        AddPane(detail, "アプリ", new AppFolderSection(appFolders));
+        AddPane(detail, "フォルダ", new OpenFolderSection(openFolders));
 
         _paneList.Width = 200;
         _paneList.Margin = new Thickness(12, 12, 0, 12);
