@@ -13,7 +13,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    uses: ./.github/workflows/main-changes.yml
+
   windows:
+    needs: changes
+    if: needs.changes.outputs.version-only != 'true'
     runs-on: windows-latest
 
     steps:

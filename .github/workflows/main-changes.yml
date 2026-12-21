@@ -1,0 +1,33 @@
+name: Main changes
+
+# main に入った変更が、コアの版を上げただけかを返す。版だけなら、各 CI は実行しない。
+# 版の値は、タグを push したときの Release のビルドで確かめる。PR から呼ばれたときは、いつも false。
+on:
+  workflow_call:
+    outputs:
+      version-only:
+        value: ${{ jobs.check.outputs.version-only }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+
+    outputs:
+      version-only: ${{ steps.check.outputs.version-only }}
+
+    steps:
+      - uses: actions/checkout@v7
+        if: github.event_name == 'push'
+        with:
+          fetch-depth: 0
+
+      - id: check
+        run: |
+          result=false
+          if [ "$EVENT" = push ] && git cat-file -e "$BEFORE^{commit}" 2> /dev/null; then
+            result=$(.github/scripts/version-only.sh "$BEFORE" "$GITHUB_SHA")
+          fi
+          echo "version-only=$result" | tee -a "$GITHUB_OUTPUT"
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
