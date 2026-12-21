@@ -140,6 +140,7 @@ internal static class Program
         }
 
         var settingsWindow = new SettingsWindow(hotKey, appFolders, startup);
+        window.SettingsRequested += settingsWindow.ShowInFront;
 
         void Quit()
         {
