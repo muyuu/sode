@@ -68,6 +68,7 @@ internal static class Program
 
         var settings = new SettingsStore(SettingsPath);
         var appFolders = new AppFolderSetting(settings);
+        var openFolders = new OpenFolderSetting(settings, KnownFolders.Everyday());
 
         // スタートメニューのアプリを先に並べる。同じものがフォルダにもあるときに、こちらが残る。
         var apps = new InstalledApps(() => StaThread.Run<IReadOnlyList<InstalledApp>>(() =>
@@ -141,7 +142,7 @@ internal static class Program
             Trace.TraceError($"サインイン時の起動の登録を、今の場所に直せない: {problem}");
         }
 
-        var settingsWindow = new SettingsWindow(hotKey, appFolders, startup);
+        var settingsWindow = new SettingsWindow(hotKey, appFolders, openFolders, startup);
         window.SettingsRequested += settingsWindow.ShowInFront;
 
         void Quit()

@@ -24,12 +24,38 @@ public class SettingsWindowTests
                 appFolders.Add(Path.Combine(directory.FullName, "missing"));
 
                 var window = new SettingsWindow(
-                    new HotKeySetting(settings, _ => null), appFolders,
+                    new HotKeySetting(settings, _ => null), appFolders, new OpenFolderSetting(settings, []),
                     new StartupSetting(new FakeStartupRegistration(), @"C:\Sode.exe"));
                 ShowPane(window, "アプリ");
                 RunMessageLoop(TimeSpan.FromSeconds(2));
 
                 return Texts(window).Count(text => text.Contains("無いか、読めません"));
+            });
+
+            Assert.Equal(1, shown);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void 開くフォルダのうち_無いものにだけ_その旨が出る()
+    {
+        var directory = Directory.CreateTempSubdirectory("sode-");
+        try
+        {
+            var shown = StaThread.Run(() =>
+            {
+                var settings = new SettingsStore(Path.Combine(directory.FullName, "settings.json"));
+                var openFolders = new OpenFolderSetting(
+                    settings, [directory.FullName, Path.Combine(directory.FullName, "missing")]);
+
+                var section = new OpenFolderSection(openFolders);
+                RunMessageLoop(TimeSpan.FromSeconds(2));
+
+                return Texts(section).Count(text => text.Contains("見つかりません"));
             });
 
             Assert.Equal(1, shown);

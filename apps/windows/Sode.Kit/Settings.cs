@@ -19,6 +19,11 @@ public sealed record Settings
 {
     public IReadOnlyList<AppFolder> AppFolders { get; init; } = [];
 
+    /// <summary>
+    /// ランチャーから開くフォルダのフル パス。登録した順。保存していないときは <c>null</c>。
+    /// </summary>
+    public IReadOnlyList<string>? OpenFolders { get; init; }
+
     /// <summary>ランチャーを出すホットキー。</summary>
     public HotKey HotKey { get; init; } = HotKey.Standard;
 }
@@ -93,6 +98,9 @@ public sealed class SettingsStore
                         .Where(folder => !string.IsNullOrWhiteSpace(folder?.Path))
                         .Select(folder => new AppFolder(folder!.Path!, folder.IncludesSubfolders)),
                 ],
+                OpenFolders = Parse<List<string?>>(stored?.OpenFolders) is { } openFolders
+                    ? [.. openFolders.Where(path => !string.IsNullOrWhiteSpace(path)).Select(path => path!)]
+                    : null,
                 HotKey = HotKeyOf(Parse<StoredHotKey>(stored?.HotKey)),
             };
         }
@@ -152,6 +160,9 @@ public sealed class SettingsStore
         var stored = new StoredSettings
         {
             AppFolders = JsonSerializer.SerializeToElement(folders.ToList(), Json),
+            OpenFolders = settings.OpenFolders is { } openFolders
+                ? JsonSerializer.SerializeToElement(openFolders, Json)
+                : null,
             HotKey = JsonSerializer.SerializeToElement(hotKey, Json),
         };
 
@@ -171,6 +182,8 @@ public sealed class SettingsStore
     private sealed class StoredSettings
     {
         public JsonElement? AppFolders { get; set; }
+
+        public JsonElement? OpenFolders { get; set; }
 
         public JsonElement? HotKey { get; set; }
     }

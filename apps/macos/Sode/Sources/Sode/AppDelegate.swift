@@ -56,6 +56,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // 最初にランチャーを出したときに、もう並べられるようにしておく。
         applications.reload()
 
+        let openFolders = OpenFolders(
+            storage: UserDefaults.standard,
+            defaults: [URL.downloadsDirectory, URL.desktopDirectory, URL.documentsDirectory])
+
         let launcherPanel = LauncherPanelController(
             launcher: launcher, applications: applications, history: history,
             onFinish: { [weak self] action in
@@ -94,7 +98,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         LaunchAtLoginView(launchAtLogin: LaunchAtLogin(item: MainAppLoginItem())),
                     ]
                 case .applications:
-                    [ApplicationFoldersView(folders: applicationFolders, applications: applications)]
+                    [
+                        ApplicationFoldersView(
+                            folders: applicationFolders, applications: applications),
+                        OpenFoldersView(folders: openFolders),
+                    ]
                 }
             })
 

@@ -16,7 +16,8 @@ internal sealed class SettingsWindow : ResidentWindow
     private readonly ListBox _paneList = new();
     private readonly List<UIElement> _panes = [];
 
-    public SettingsWindow(HotKeySetting hotKey, AppFolderSetting appFolders, StartupSetting startup)
+    public SettingsWindow(
+        HotKeySetting hotKey, AppFolderSetting appFolders, OpenFolderSetting openFolders, StartupSetting startup)
     {
         Title = "sode の設定";
         Width = 780;
@@ -32,7 +33,9 @@ internal sealed class SettingsWindow : ResidentWindow
 
         var detail = new Grid();
         AddPane(detail, "一般", new HotKeySection(hotKey) { Margin = new Thickness(0, 0, 0, 28) }, startupSection);
-        AddPane(detail, "アプリ", new AppFolderSection(appFolders));
+        AddPane(
+            detail, "アプリ", new AppFolderSection(appFolders) { Margin = new Thickness(0, 0, 0, 28) },
+            new OpenFolderSection(openFolders));
 
         _paneList.Width = 200;
         _paneList.Margin = new Thickness(12, 12, 0, 12);

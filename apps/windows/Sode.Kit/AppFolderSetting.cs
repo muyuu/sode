@@ -1,3 +1,5 @@
+using static Sode.Kit.FolderPath;
+
 namespace Sode.Kit;
 
 /// <summary>
@@ -80,10 +82,4 @@ public sealed class AppFolderSetting
 
         return saved;
     }
-
-    private static bool IsSame(string left, string right) =>
-        string.Equals(Normalize(left), Normalize(right), StringComparison.OrdinalIgnoreCase);
-
-    private static string Normalize(string path) =>
-        Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
 }
