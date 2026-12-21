@@ -8,13 +8,14 @@ macOS と Windows の画面に共通する作り方。画面ごとの振る舞�
 
 | | 状態 | ビュー |
 |---|---|---|
-| 置き場所 | `SodeKit`（macOS）、`Sode.Kit`（Windows） | `Sode` |
+| 置き場所 | コア。OS 連携の判断と組むものは `SodeKit`（macOS）、`Sode.Kit`（Windows） | `Sode` |
 | 持つもの | 並べるもの、選んでいるもの、入力、確定したら行うこと、できない理由 | 文言、色、配置、行の見た目 |
 | 画面のフレームワーク | 参照しない | AppKit（macOS）、WPF（Windows） |
 | 確認 | テスト | 実際に動かす |
 
 - ビューは判断をしない。入力を状態に渡し、状態を描くだけにする。
-- ビューは、状態の値を写して持たない。描くたびに状態から読む。
+- ビューは、描くたびに状態から取り直す。取った値は、次に描くまでの描画にだけ使う。
+- コアの状態は、描くための値を 1 回で取る操作（`state`）を持つ。
 - 閉じた後に OS に頼むこと（アプリを開く、貼り付ける）は、状態が操作の結果として返し、ビューを持つ側が行う。状態は OS に頼まない。
 
 ## 1 回の入力の流れ
@@ -31,7 +32,7 @@ macOS と Windows の画面に共通する作り方。画面ごとの振る舞�
 | 画面 | 状態 | macOS のビュー | Windows のビュー |
 |---|---|---|---|
 | ランチャー | `Launcher` | `LauncherPanelController`、行は `LauncherRowCells` | `LauncherWindow`、行は `LauncherRowList` |
-| スニペットの管理 | `SnippetManager` | `SnippetManagerView` | `SnippetManagerWindow` |
+| スニペットの管理 | コアの `SnippetManager` | `SnippetManagerView` | `SnippetManagerWindow` |
 | 設定 | 項目ごと（`HotKeySetting`、`LaunchAtLogin` など） | `SettingsView` が、項目ごとのビュー（`HotKeySettingView` など）を並べる | `SettingsWindow` が、項目ごとのビュー（`HotKeySection` など）を並べる |
 
 ## ファイルの分け方
