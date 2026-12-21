@@ -4,11 +4,13 @@ import AppKit
 enum SettingsPane: String, CaseIterable {
     case general
     case applications
+    case folders
 
     var title: String {
         switch self {
         case .general: "一般"
         case .applications: "アプリ"
+        case .folders: "フォルダ"
         }
     }
 
@@ -16,6 +18,7 @@ enum SettingsPane: String, CaseIterable {
         switch self {
         case .general: "gearshape"
         case .applications: "square.grid.2x2"
+        case .folders: "folder"
         }
     }
 }

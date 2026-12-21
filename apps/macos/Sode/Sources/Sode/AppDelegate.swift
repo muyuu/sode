@@ -106,9 +106,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 case .applications:
                     [
                         ApplicationFoldersView(
-                            folders: applicationFolders, applications: applications),
-                        OpenFoldersView(folders: openFolders),
+                            folders: applicationFolders, applications: applications)
                     ]
+                case .folders:
+                    [OpenFoldersView(folders: openFolders)]
                 }
             })
 
