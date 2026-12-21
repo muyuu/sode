@@ -121,6 +121,11 @@ internal sealed class LauncherWindow : Window
     }
 
     /// <summary>
+    /// Ctrl+, が押されたときに、ウインドウを閉じてから起きる。
+    /// </summary>
+    public event Action? SettingsRequested;
+
+    /// <summary>
     /// 閉じていれば出し、出ていれば何もせずに閉じる。
     /// </summary>
     public void Toggle()
@@ -204,6 +209,15 @@ internal sealed class LauncherWindow : Window
     // 変換中の Enter や上下、Backspace は、入力メソッドが受けて、ここには別のキー（ImeProcessed）として来る。
     private void KeyPressed(KeyEventArgs e)
     {
+        var key = e.Key == Key.ImeProcessed ? e.ImeProcessedKey : e.Key;
+        if (key == Key.OemComma && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            HideLauncher();
+            SettingsRequested?.Invoke();
+            e.Handled = true;
+            return;
+        }
+
         switch (e.Key)
         {
             case Key.Down:
