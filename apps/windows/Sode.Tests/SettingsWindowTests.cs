@@ -41,6 +41,38 @@ public class SettingsWindowTests
     }
 
     [Fact]
+    public void 開くフォルダは_フォルダの項目にあり_アプリの項目には無い()
+    {
+        var directory = Directory.CreateTempSubdirectory("sode-");
+        try
+        {
+            var (inApplications, inFolders) = StaThread.Run(() =>
+            {
+                var settings = new SettingsStore(Path.Combine(directory.FullName, "settings.json"));
+                var window = new SettingsWindow(
+                    new HotKeySetting(settings, _ => null), new AppFolderSetting(settings),
+                    new OpenFolderSetting(settings, []),
+                    new StartupSetting(new FakeStartupRegistration(), @"C:\Sode.exe"));
+
+                ShowPane(window, "アプリ");
+                var applications = Descendants(window).OfType<OpenFolderSection>().Count(IsShown);
+
+                ShowPane(window, "フォルダ");
+                var folders = Descendants(window).OfType<OpenFolderSection>().Count(IsShown);
+
+                return (applications, folders);
+            });
+
+            Assert.Equal(0, inApplications);
+            Assert.Equal(1, inFolders);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public void 開くフォルダのうち_無いものにだけ_その旨が出る()
     {
         var directory = Directory.CreateTempSubdirectory("sode-");
@@ -115,6 +147,25 @@ public class SettingsWindowTests
     {
         var list = Descendants(window).OfType<ListBox>().Single();
         list.SelectedItem = list.Items.OfType<ListBoxItem>().Single(item => Equals(item.Content, title));
+    }
+
+    /// <summary>
+    /// <paramref name="element"/> と、それを含むものが、どれも隠されていないか。
+    /// </summary>
+    /// <remarks>
+    /// ウインドウを出さずに確かめるので、<see cref="UIElement.IsVisible"/> は使えない。
+    /// </remarks>
+    private static bool IsShown(DependencyObject element)
+    {
+        for (DependencyObject? each = element; each is not null and not Window; each = LogicalTreeHelper.GetParent(each))
+        {
+            if (each is UIElement { Visibility: not Visibility.Visible })
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static IEnumerable<DependencyObject> Descendants(DependencyObject element) =>
