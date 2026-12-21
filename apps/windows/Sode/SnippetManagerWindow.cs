@@ -3,13 +3,16 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
-using Sode.Kit;
+using Sode.Core;
 
 namespace Sode;
 
 /// <summary>
 /// スニペットを管理するウインドウ。入力を <see cref="SnippetManager"/> に渡し、その状態を描く。
 /// </summary>
+/// <remarks>
+/// 渡す <see cref="SnippetManager"/> は、このウインドウを使う間、捨てずにおく。
+/// </remarks>
 internal sealed class SnippetManagerWindow : ResidentWindow
 {
     /// <summary>
@@ -131,7 +134,7 @@ internal sealed class SnippetManagerWindow : ResidentWindow
     {
         _name.Padding = new Thickness(4);
         AutomationProperties.SetName(_name, "名前");
-        _name.TextChanged += (_, _) => InputChanged(() => _manager.Name = _name.Text);
+        _name.TextChanged += (_, _) => InputChanged(() => _manager.SetName(_name.Text));
 
         // 本文は、書いたとおりに貼り付けられるもの。字下げや桁が見えるよう、等幅にする。
         _body.FontFamily = new FontFamily("Consolas, MS Gothic");
@@ -141,7 +144,7 @@ internal sealed class SnippetManagerWindow : ResidentWindow
         _body.TextWrapping = TextWrapping.Wrap;
         _body.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
         AutomationProperties.SetName(_body, "本文");
-        _body.TextChanged += (_, _) => InputChanged(() => _manager.Body = _body.Text);
+        _body.TextChanged += (_, _) => InputChanged(() => _manager.SetBody(_body.Text));
 
         _message.SetResourceReference(TextBlock.ForegroundProperty, ThemeBrush.CriticalText);
         _message.TextWrapping = TextWrapping.Wrap;
@@ -188,7 +191,7 @@ internal sealed class SnippetManagerWindow : ResidentWindow
     {
         if (e.Key == Key.S && Keyboard.Modifiers == ModifierKeys.Control)
         {
-            if (CanSave)
+            if (CanSave(_manager.State()))
             {
                 Save();
             }
@@ -204,7 +207,7 @@ internal sealed class SnippetManagerWindow : ResidentWindow
         }
 
         apply();
-        RenderControls();
+        RenderControls(_manager.State());
     }
 
     private void RowSelected()
@@ -244,7 +247,7 @@ internal sealed class SnippetManagerWindow : ResidentWindow
         _manager.RequestDeletion();
         Render();
 
-        if (_manager.DeletionCandidate is not { } candidate)
+        if (_manager.State().DeletionCandidate is not { } candidate)
         {
             return;
         }
@@ -279,7 +282,7 @@ internal sealed class SnippetManagerWindow : ResidentWindow
     /// </summary>
     private void FocusProblem()
     {
-        switch (_manager.Problem)
+        switch (_manager.State().Problem)
         {
             case SnippetProblem.EmptyName:
                 _name.Focus();
@@ -297,29 +300,31 @@ internal sealed class SnippetManagerWindow : ResidentWindow
         _rendering = true;
         try
         {
-            RenderList();
+            var state = _manager.State();
+
+            RenderList(state);
 
             // 同じ内容を入れ直すと、入力の位置が失われる。
-            if (_name.Text != _manager.Name)
+            if (_name.Text != state.Name)
             {
-                _name.Text = _manager.Name;
+                _name.Text = state.Name;
             }
-            if (_body.Text != _manager.Body)
+            if (_body.Text != state.Body)
             {
-                _body.Text = _manager.Body;
+                _body.Text = state.Body;
             }
 
-            if (_shownEditing != _manager.Editing)
+            if (_shownEditing != state.Editing)
             {
-                _shownEditing = _manager.Editing;
+                _shownEditing = state.Editing;
                 ClearUndo(_name);
                 ClearUndo(_body);
             }
 
-            _editor.Visibility = _manager.Editing is null ? Visibility.Collapsed : Visibility.Visible;
-            _empty.Visibility = _manager.Editing is null ? Visibility.Visible : Visibility.Collapsed;
+            _editor.Visibility = state.Editing is null ? Visibility.Collapsed : Visibility.Visible;
+            _empty.Visibility = state.Editing is null ? Visibility.Visible : Visibility.Collapsed;
 
-            RenderControls();
+            RenderControls(state);
         }
         finally
         {
@@ -327,10 +332,10 @@ internal sealed class SnippetManagerWindow : ResidentWindow
         }
     }
 
-    private void RenderList()
+    private void RenderList(SnippetManagerState state)
     {
-        List<Row> rows = [.. _manager.Snippets.Select(snippet => new Row(snippet.Id, snippet.Name))];
-        if (_manager.Editing is SnippetEditing.New)
+        List<Row> rows = [.. state.Snippets.Select(snippet => new Row(snippet.Id, snippet.Name))];
+        if (state.Editing is SnippetEditing.New)
         {
             rows.Add(new Row(null, "新しいスニペット"));
         }
@@ -352,8 +357,8 @@ internal sealed class SnippetManagerWindow : ResidentWindow
             }
         }
 
-        var editedId = (_manager.Editing as SnippetEditing.Existing)?.Id;
-        _list.SelectedIndex = _manager.Editing is null ? -1 : rows.FindIndex(row => row.Id == editedId);
+        var editedId = (state.Editing as SnippetEditing.Existing)?.Id;
+        _list.SelectedIndex = state.Editing is null ? -1 : rows.FindIndex(row => row.Id == editedId);
         if (_list.SelectedItem is { } selected)
         {
             _list.ScrollIntoView(selected);
@@ -372,15 +377,16 @@ internal sealed class SnippetManagerWindow : ResidentWindow
         },
     };
 
-    private bool CanSave => _manager.HasUnsavedChanges || _manager.Editing is SnippetEditing.New;
+    private static bool CanSave(SnippetManagerState state) =>
+        state.HasUnsavedChanges || state.Editing is SnippetEditing.New;
 
-    private void RenderControls()
+    private void RenderControls(SnippetManagerState state)
     {
-        _save.IsEnabled = CanSave;
-        _revert.IsEnabled = CanSave;
-        _remove.IsEnabled = _manager.Editing is not null;
+        _save.IsEnabled = CanSave(state);
+        _revert.IsEnabled = CanSave(state);
+        _remove.IsEnabled = state.Editing is not null;
 
-        _message.Text = _manager.Problem switch
+        _message.Text = state.Problem switch
         {
             SnippetProblem.EmptyName => "名前を入れてください。",
             SnippetProblem.EmptyBody => "本文を入れてください。",

@@ -4,7 +4,7 @@ namespace Sode.Core.Tests;
 /// 捨てるときに消える、テスト用の保存先。
 /// </summary>
 /// <remarks>
-/// 開いている履歴・スニペット・アプリを開いた記録は、保存先のファイルを掴んでいるので、これより先に捨てる。
+/// 開いている履歴・スニペット・スニペットの管理・アプリを開いた記録は、保存先のファイルを掴んでいるので、これより先に捨てる。
 /// </remarks>
 internal sealed class TemporaryStore : IDisposable
 {

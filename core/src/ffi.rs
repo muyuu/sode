@@ -5,12 +5,13 @@
 //! 変えずに済むよう、ここで包んで出す。
 
 use std::path::PathBuf;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::SystemTime;
 
 use crate::{AppCandidate, AppUsageError, app_usage};
 use crate::{Entry, EntryId, HistoryError, history};
 use crate::{Snippet, SnippetError, SnippetId, snippets};
+use crate::{SnippetManagerState, snippet_manager};
 
 /// コピーされたテキスト・画像・ファイルの履歴。
 ///
@@ -249,6 +250,121 @@ impl Snippets {
     }
 }
 
+/// スニペットを追加・編集・削除する画面の状態。
+///
+/// 画面は、入力を `set_name` と `set_body` で渡し、操作を呼んで、その後の `state` を描く。
+/// 操作から戻った時点で、状態は変わり終えている。`state` で取った値は、次に描くまでの
+/// 描画にだけ使い、持ち続けない。
+///
+/// 編集した内容は、`save` で保存する。未保存の変更があるまま他へ移る操作
+/// （`select`・`start_new`・`finish_editing`）は、先に保存する。保存できなければ移らない。
+/// 保存や削除ができなかった理由は、`state` の `problem` に入る。
+///
+/// どのスレッドからでも呼べる。操作は 1 つずつ順に行われる。
+#[derive(uniffi::Object)]
+pub struct SnippetManager {
+    snippets: Arc<Snippets>,
+    inner: Mutex<snippet_manager::SnippetManager>,
+}
+
+#[uniffi::export]
+impl SnippetManager {
+    /// `snippets` のスニペットを名前の順に並べ、先頭のものを編集する。
+    ///
+    /// 保存は `snippets` に行う。同じ `snippets` を他で使っていてもよい。
+    #[uniffi::constructor]
+    pub fn new(snippets: Arc<Snippets>) -> Self {
+        let inner = snippet_manager::SnippetManager::new(&snippets.lock());
+
+        Self {
+            snippets,
+            inner: Mutex::new(inner),
+        }
+    }
+
+    /// 描くための状態を返す。
+    pub fn state(&self) -> SnippetManagerState {
+        self.lock().state(&self.snippets.lock())
+    }
+
+    /// 編集している名前を、画面の入力のとおりにする。保存できなかった理由は消える。
+    pub fn set_name(&self, name: String) {
+        self.lock().set_name(name);
+    }
+
+    /// 編集している本文を、画面の入力のとおりにする。保存できなかった理由は消える。
+    pub fn set_body(&self, body: String) {
+        self.lock().set_body(body);
+    }
+
+    /// `id` のスニペットを編集する。移れたら `true`。
+    ///
+    /// 未保存の変更は、先に保存する。保存できなければ、移らずに `false` を返す。
+    pub fn select(&self, id: SnippetId) -> bool {
+        self.lock().select(&mut self.snippets.lock(), id)
+    }
+
+    /// 追加するスニペットの編集を始める。始められたら `true`。
+    ///
+    /// 未保存の変更は、先に保存する。保存できなければ、始めずに `false` を返す。
+    /// 追加するスニペットは、`save` するまで一覧に入らない。
+    pub fn start_new(&self) -> bool {
+        self.lock().start_new(&mut self.snippets.lock())
+    }
+
+    /// 編集を終える。画面を閉じる前と、終了する前に呼ぶ。終えられたら `true`。
+    ///
+    /// 未保存の変更は、保存する。保存できなければ `false` を返す。
+    pub fn finish_editing(&self) -> bool {
+        self.lock().finish_editing(&mut self.snippets.lock())
+    }
+
+    /// 編集している名前と本文を保存する。保存できたら `true`。
+    ///
+    /// 名前は、前後の空白を落として保存され、`state` の `name` もその形になる。
+    /// 保存できなければ `false` を返す。入力は変わらない。
+    pub fn save(&self) -> bool {
+        self.lock().save(&mut self.snippets.lock())
+    }
+
+    /// 入力を、保存してある名前と本文に戻す。追加するスニペットの編集は、やめる。
+    pub fn revert(&self) {
+        self.lock().revert(&self.snippets.lock());
+    }
+
+    /// 編集しているスニペットを削除してよいか、確かめ始める。
+    ///
+    /// 確かめている間は、`state` の `deletion_candidate` にそのスニペットが入る。
+    /// `confirm_deletion` か `cancel_deletion` で終える。
+    /// 追加するスニペットは、保存していないので、確かめずに編集をやめる。
+    pub fn request_deletion(&self) {
+        self.lock().request_deletion(&self.snippets.lock());
+    }
+
+    /// 確かめていたスニペットを削除する。削除できたら `true`。
+    ///
+    /// 削除した後は、その次に並んでいたスニペット（無ければ前のもの）を編集する。
+    /// 未保存の変更は、保存せずに捨てる。
+    /// 削除できなければ `false` を返す。入力は変わらない。
+    pub fn confirm_deletion(&self) -> bool {
+        self.lock().confirm_deletion(&mut self.snippets.lock())
+    }
+
+    /// 削除をやめる。
+    pub fn cancel_deletion(&self) {
+        self.lock().cancel_deletion();
+    }
+}
+
+impl SnippetManager {
+    // 保存先の錠は、この錠を取った後に取る。逆の順で取る処理を作らない。
+    fn lock(&self) -> MutexGuard<'_, snippet_manager::SnippetManager> {
+        self.inner
+            .lock()
+            .expect("スニペットの管理の操作が途中でパニックしている")
+    }
+}
+
 /// ランチャーからアプリを開いた記録。
 ///
 /// 内容は保存先のファイルに書かれ、同じパスで開き直すと元のまま戻る。
@@ -464,6 +580,22 @@ mod tests {
         snippets.remove(b.id).unwrap();
         assert_eq!(snippets.all(), [c]);
         assert_eq!(snippets.remove(b.id), Err(SnippetError::SnippetNotFound));
+    }
+
+    #[test]
+    fn スニペットの管理で保存したものは_共有している保存先から読める() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("snippets.db");
+        let snippets = Arc::new(Snippets::open(path.to_str().unwrap().to_string()).unwrap());
+        snippets.add("a".to_string(), "1".to_string()).unwrap();
+        let manager = SnippetManager::new(Arc::clone(&snippets));
+
+        manager.set_body("2".to_string());
+        assert!(manager.state().has_unsaved_changes);
+        assert!(manager.save());
+
+        assert_eq!(snippets.all()[0].body, "2");
+        assert!(!manager.state().has_unsaved_changes);
     }
 
     #[test]

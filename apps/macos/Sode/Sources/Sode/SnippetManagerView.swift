@@ -1,6 +1,5 @@
 import AppKit
 import SodeCore
-import SodeKit
 
 /// スニペットの管理のウインドウの中身。左に一覧、右に選んだスニペットの名前と本文を出す。
 @MainActor
@@ -23,8 +22,11 @@ final class SnippetManagerView: NSView {
     /// 一覧と入力欄を `manager` に合わせている間は、それで起きる変化を `manager` に書き戻さない。
     private var isRendering = false
 
+    /// 最後に描いたときの状態。一覧の行を描くためにだけ使い、次に描くときに取り直す。
+    private var shown: SnippetManagerState
+
     /// 入力欄に出しているもの。変わったら、取り消しの履歴を捨てる。
-    private var shownEditing: SnippetManager.Editing?
+    private var shownEditing: SnippetEditing?
 
     private var bodyView: NSTextView {
         // scrollableTextView() が作るスクロールビューの中身は、NSTextView。
@@ -33,6 +35,7 @@ final class SnippetManagerView: NSView {
 
     init(manager: SnippetManager) {
         self.manager = manager
+        shown = manager.state()
 
         super.init(frame: .zero)
 
@@ -207,38 +210,41 @@ final class SnippetManagerView: NSView {
         isRendering = true
         defer { isRendering = false }
 
+        let state = manager.state()
+        shown = state
+
         tableView.reloadData()
-        if let row = editingRow {
+        if let row = editingRow(in: state) {
             tableView.selectRowIndexes([row], byExtendingSelection: false)
             tableView.scrollRowToVisible(row)
         }
 
         // 同じ内容を入れ直すと、入力の位置と変換中の文字が失われる。
-        if nameField.stringValue != manager.name {
-            nameField.stringValue = manager.name
+        if nameField.stringValue != state.name {
+            nameField.stringValue = state.name
         }
-        if bodyView.string != manager.body {
-            bodyView.string = manager.body
+        if bodyView.string != state.body {
+            bodyView.string = state.body
         }
-        if shownEditing != manager.editing {
-            shownEditing = manager.editing
+        if shownEditing != state.editing {
+            shownEditing = state.editing
             bodyView.undoManager?.removeAllActions()
         }
 
-        editor.isHidden = manager.editing == nil
-        emptyLabel.isHidden = manager.editing != nil
+        editor.isHidden = state.editing == nil
+        emptyLabel.isHidden = state.editing != nil
 
-        renderControls()
+        renderControls(state)
     }
 
-    private func renderControls() {
-        let canSave = manager.hasUnsavedChanges || manager.editing == .new
+    private func renderControls(_ state: SnippetManagerState) {
+        let canSave = state.hasUnsavedChanges || state.editing == .new
         saveButton.isEnabled = canSave
         revertButton.isEnabled = canSave
-        removeButton.isEnabled = manager.editing != nil
+        removeButton.isEnabled = state.editing != nil
 
         messageLabel.stringValue =
-            switch manager.problem {
+            switch state.problem {
             case nil: ""
             case .emptyName: "名前を入れてください。"
             case .emptyBody: "本文を入れてください。"
@@ -246,13 +252,10 @@ final class SnippetManagerView: NSView {
             }
     }
 
-    /// 追加するスニペットは、保存するまで、一覧の末尾に仮の行で出す。
-    private var hasDraftRow: Bool { manager.editing == .new }
-
-    private var editingRow: Int? {
-        switch manager.editing {
-        case .existing(let id): manager.snippets.firstIndex { $0.id == id }
-        case .new: manager.snippets.count
+    private func editingRow(in state: SnippetManagerState) -> Int? {
+        switch state.editing {
+        case .existing(let id): state.snippets.firstIndex { $0.id == id }
+        case .new: state.snippets.count
         case nil: nil
         }
     }
@@ -270,7 +273,7 @@ final class SnippetManagerView: NSView {
         manager.requestDeletion()
         render()
 
-        guard let candidate = manager.deletionCandidate, let window else { return }
+        guard let candidate = manager.state().deletionCandidate, let window else { return }
 
         let alert = NSAlert()
         alert.alertStyle = .warning
@@ -283,7 +286,7 @@ final class SnippetManagerView: NSView {
             guard let self else { return }
 
             if response == .alertFirstButtonReturn {
-                manager.confirmDeletion()
+                _ = manager.confirmDeletion()
             } else {
                 manager.cancelDeletion()
             }
@@ -292,7 +295,7 @@ final class SnippetManagerView: NSView {
     }
 
     @objc private func save() {
-        manager.save()
+        _ = manager.save()
         render()
     }
 
@@ -306,21 +309,22 @@ extension SnippetManagerView: NSTextFieldDelegate, NSTextViewDelegate {
     func controlTextDidChange(_ notification: Notification) {
         guard !isRendering else { return }
 
-        manager.name = nameField.stringValue
-        renderControls()
+        manager.setName(name: nameField.stringValue)
+        renderControls(manager.state())
     }
 
     func textDidChange(_ notification: Notification) {
         guard !isRendering else { return }
 
-        manager.body = bodyView.string
-        renderControls()
+        manager.setBody(body: bodyView.string)
+        renderControls(manager.state())
     }
 }
 
 extension SnippetManagerView: NSTableViewDataSource, NSTableViewDelegate {
     func numberOfRows(in tableView: NSTableView) -> Int {
-        manager.snippets.count + (hasDraftRow ? 1 : 0)
+        // 追加するスニペットは、保存するまで、一覧の末尾に仮の行で出す。
+        shown.snippets.count + (shown.editing == .new ? 1 : 0)
     }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int)
@@ -331,8 +335,8 @@ extension SnippetManagerView: NSTableViewDataSource, NSTableViewDelegate {
             tableView.makeView(withIdentifier: identifier, owner: nil) as? NSTableCellView
             ?? Self.makeNameCell(identifier: identifier)
 
-        if manager.snippets.indices.contains(row) {
-            cell.textField?.stringValue = manager.snippets[row].name
+        if shown.snippets.indices.contains(row) {
+            cell.textField?.stringValue = shown.snippets[row].name
             cell.textField?.textColor = .labelColor
         } else {
             cell.textField?.stringValue = "新しいスニペット"
@@ -346,8 +350,8 @@ extension SnippetManagerView: NSTableViewDataSource, NSTableViewDelegate {
         guard !isRendering else { return }
 
         let row = tableView.selectedRow
-        if manager.snippets.indices.contains(row) {
-            manager.select(manager.snippets[row].id)
+        if shown.snippets.indices.contains(row) {
+            _ = manager.select(id: shown.snippets[row].id)
         }
 
         // 移れなかったときは、選択を元の行に戻す。
