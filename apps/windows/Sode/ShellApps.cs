@@ -57,17 +57,17 @@ internal static class ShellApps
     }
 
     /// <summary>
-    /// <paramref name="app"/> を開く。
+    /// <see cref="InstalledApp.Id"/> が <paramref name="id"/> のアプリを開く。
     /// </summary>
     /// <exception cref="Win32Exception">開けない。</exception>
-    public static void Open(InstalledApp app)
+    public static void Open(string id)
     {
-        using var process = Process.Start(new ProcessStartInfo(app.Id)
+        using var process = Process.Start(new ProcessStartInfo(id)
         {
             UseShellExecute = true,
 
             // 実行ファイルには、自分のあるフォルダから起動されることを前提にしているものがある。
-            WorkingDirectory = Path.IsPathFullyQualified(app.Id) ? Path.GetDirectoryName(app.Id) ?? "" : "",
+            WorkingDirectory = Path.IsPathFullyQualified(id) ? Path.GetDirectoryName(id) ?? "" : "",
         });
     }
 
@@ -101,16 +101,17 @@ internal static class ShellApps
     }
 
     /// <summary>
-    /// <paramref name="app"/> のアイコンを、どのスレッドからでも使える画像で返す。得られないときは <c>null</c>。
+    /// <see cref="InstalledApp.Id"/> が <paramref name="id"/> のアプリのアイコンを、どのスレッドからでも使える画像で返す。
+    /// 得られないときは <c>null</c>。
     /// </summary>
     /// <param name="size">1 辺のピクセル数。</param>
-    public static ImageSource? LoadIcon(InstalledApp app, int size)
+    public static ImageSource? LoadIcon(string id, int size)
     {
         IntPtr bitmap;
         try
         {
             SHCreateItemFromParsingName(
-                app.Id, IntPtr.Zero, typeof(IShellItemImageFactory).GUID, out var factory);
+                id, IntPtr.Zero, typeof(IShellItemImageFactory).GUID, out var factory);
             try
             {
                 if (factory.GetImage(new SIZE { Width = size, Height = size }, IconOnly, out bitmap) != 0)

@@ -6,9 +6,13 @@ import SodeKit
 @MainActor
 final class LauncherPanelController: NSObject {
     private let launcher: Launcher
+    private let applications: InstalledApplications
     private let thumbnails: ImageThumbnails
-    private let onFinish: (Launcher.Action) -> Void
+    private let onFinish: (LauncherAction) -> Void
     private let onOpenSettings: () -> Void
+
+    /// 最後に描いた `launcher` の状態。
+    private var state: LauncherState
 
     private let panel = LauncherPanel(
         contentRect: NSRect(x: 0, y: 0, width: 600, height: 400),
@@ -26,20 +30,24 @@ final class LauncherPanelController: NSObject {
     private var outsideClickMonitor: Any?
     private let asciiInput = ASCIIInput()
 
+    /// 出すたびに、`applications` の探し直しを始める。
+    ///
     /// 履歴の画像の項目には、`history` から読んだ縮小した画像を見せる。
     ///
     /// `onFinish` は、確定したものがパネルを閉じて行うことを伴うときに、パネルが閉じた後に呼ばれる。
     ///
     /// `onOpenSettings` は、⌘, が押されたときに、パネルが閉じた後に呼ばれる。
     init(
-        launcher: Launcher, history: History, onFinish: @escaping (Launcher.Action) -> Void,
-        onOpenSettings: @escaping () -> Void
+        launcher: Launcher, applications: InstalledApplications, history: History,
+        onFinish: @escaping (LauncherAction) -> Void, onOpenSettings: @escaping () -> Void
     ) {
         self.launcher = launcher
+        self.applications = applications
         self.thumbnails = ImageThumbnails(
             history: history, fittingPixels: ImageCellView.thumbnailPixels)
         self.onFinish = onFinish
         self.onOpenSettings = onOpenSettings
+        self.state = launcher.state()
 
         super.init()
 
@@ -60,6 +68,8 @@ final class LauncherPanelController: NSObject {
 
     /// 最初の状態で出す。前面のアプリは前面のままにする。
     func show() {
+        // 入れたばかりのアプリは、打ち終える頃には並ぶ。出すのを探し終わるまで待たせない。
+        applications.reload()
         launcher.open()
         searchField.stringValue = ""
         render()
@@ -102,8 +112,8 @@ final class LauncherPanelController: NSObject {
     }
 
     private func confirm() {
-        switch launcher.confirm() {
-        case .nothing:
+        switch launcher.confirm(writingTo: NSPasteboard.general) {
+        case .nothing, .writeClipboard:
             render()
 
         case .enteredMode:
@@ -254,7 +264,8 @@ final class LauncherPanelController: NSObject {
 
     /// 状態の印、一覧、空の表示、確定できない理由を、`launcher` の今の状態に合わせる。
     private func render() {
-        let mode = launcher.mode
+        state = launcher.state()
+        let mode = state.mode
 
         modeBadge.text = Self.title(of: mode)
         modeBadge.isHidden = mode == .root
@@ -265,7 +276,7 @@ final class LauncherPanelController: NSObject {
             case .snippets: "スニペットを検索（空のときに ⌫ で戻る）"
             }
 
-        showNotice(launcher.confirmationFailure.map(Self.message))
+        showNotice(state.confirmationFailure.map(Self.message))
 
         tableView.reloadData()
 
@@ -273,13 +284,13 @@ final class LauncherPanelController: NSObject {
         // 見えている行も分からない。
         panel.contentView?.layoutSubtreeIfNeeded()
 
-        if let selectedIndex = launcher.selectedIndex {
+        if let selectedIndex = state.selectedIndex.map(Int.init) {
             tableView.selectRowIndexes([selectedIndex], byExtendingSelection: false)
             tableView.scrollRowToVisible(selectedIndex)
         }
 
         emptyLabel.stringValue =
-            switch (mode, launcher.emptyReason) {
+            switch (mode, state.emptyReason) {
             case (_, nil): ""
             case (.root, _): "一致するアプリはありません"
             case (.history, .noItems): "履歴はまだありません\nコピーすると、ここに並びます"
@@ -288,7 +299,7 @@ final class LauncherPanelController: NSObject {
                 "スニペットを開けませんでした\nメニューバーの「スニペット…」を選ぶと、理由が出ます"
             case (.snippets, _): "一致するスニペットはありません"
             }
-        emptyLabel.isHidden = launcher.emptyReason == nil
+        emptyLabel.isHidden = state.emptyReason == nil
 
         loadVisibleThumbnails()
     }
@@ -306,7 +317,7 @@ final class LauncherPanelController: NSObject {
             message == nil ? constraintsWithoutNotice : constraintsWithNotice)
     }
 
-    private static func message(of failure: HistoryPicker.ConfirmationFailure) -> String {
+    private static func message(of failure: LauncherConfirmationFailure) -> String {
         switch failure {
         case .imageUnreadable:
             return "画像を読めないため、貼り付けられません"
@@ -327,17 +338,19 @@ final class LauncherPanelController: NSObject {
     }
 
     private func loadVisibleThumbnails() {
-        guard launcher.mode == .history,
+        guard state.mode == .history,
             let visible = Range(tableView.rows(in: tableView.visibleRect))
         else {
             thumbnails.load([])
             return
         }
 
-        let rows = launcher.rows[visible.clamped(to: launcher.rows.indices)]
+        let rows = state.rows[visible.clamped(to: state.rows.indices)]
         thumbnails.load(
             rows.compactMap { row in
-                guard case .entry(let entry) = row, case .image = entry.content else { return nil }
+                guard case .historyEntry(let entry) = row, case .image = entry.content else {
+                    return nil
+                }
                 return entry.id
             })
     }
@@ -352,7 +365,7 @@ final class LauncherPanelController: NSObject {
     }
 
     /// 状態の印と、その状態に入るキーワードの行に出す名前。
-    private static func title(of mode: Launcher.Mode) -> String {
+    private static func title(of mode: LauncherMode) -> String {
         switch mode {
         case .root: ""
         case .history: "クリップボード履歴"
@@ -376,7 +389,7 @@ final class LauncherPanelController: NSObject {
     @objc private func rowClicked() {
         guard tableView.clickedRow >= 0 else { return }
 
-        launcher.select(at: tableView.clickedRow)
+        launcher.select(index: UInt32(tableView.clickedRow))
         confirm()
     }
 }
@@ -389,7 +402,7 @@ extension LauncherPanelController: NSWindowDelegate {
 
 extension LauncherPanelController: NSTextFieldDelegate {
     func controlTextDidChange(_ notification: Notification) {
-        launcher.setQuery(searchField.stringValue)
+        launcher.setQuery(query: searchField.stringValue)
         render()
     }
 
@@ -422,13 +435,13 @@ extension LauncherPanelController: NSTextFieldDelegate {
 
 extension LauncherPanelController: NSTableViewDataSource, NSTableViewDelegate {
     func numberOfRows(in tableView: NSTableView) -> Int {
-        launcher.rows.count
+        state.rows.count
     }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int)
         -> NSView?
     {
-        switch launcher.rows[row] {
+        switch state.rows[row] {
         case .keyword(let keyword):
             let cell: KeywordCellView = reusableCell(in: tableView)
             cell.show(keyword, title: Self.title(of: keyword.mode))
@@ -439,12 +452,12 @@ extension LauncherPanelController: NSTableViewDataSource, NSTableViewDelegate {
             cell.show(application)
             return cell
 
-        case .systemCommand(let command):
+        case .command(let command):
             let cell: ApplicationCellView = reusableCell(in: tableView)
             cell.show(command)
             return cell
 
-        case .entry(let entry):
+        case .historyEntry(let entry):
             switch entry.content {
             case .text(let text):
                 let cell: EntryCellView = reusableCell(in: tableView)
@@ -464,37 +477,37 @@ extension LauncherPanelController: NSTableViewDataSource, NSTableViewDelegate {
                 return cell
             }
 
-        case .snippet(let snippet):
+        case .snippetEntry(let snippet):
             let cell: SnippetCellView = reusableCell(in: tableView)
             cell.show(name: snippet.name, body: EntrySummary(of: snippet.body))
             return cell
 
-        case .snippetManager:
+        case .openSnippetManager:
             let cell: SnippetCellView = reusableCell(in: tableView)
             cell.show(message: "スニペットはまだありません", detail: "スニペットの管理を開いて、追加する")
             return cell
 
-        case .calculation(let calculation):
+        case .calculationResult(let calculation):
             let cell: CalculationCellView = reusableCell(in: tableView)
-            cell.show(expression: launcher.query, result: calculation)
+            cell.show(expression: state.query, result: calculation)
             return cell
 
-        case .calculationFailure(let failure):
+        case .calculationFailure(let problem):
             let cell: CalculationCellView = reusableCell(in: tableView)
-            cell.show(expression: launcher.query, failure: Self.message(of: failure))
+            cell.show(expression: state.query, failure: Self.message(of: problem))
             return cell
         }
     }
 
     func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
-        if case .entry(let entry) = launcher.rows[row], case .image = entry.content {
+        if case .historyEntry(let entry) = state.rows[row], case .image = entry.content {
             return ImageCellView.height
         }
 
         return tableView.rowHeight
     }
 
-    private static func message(of failure: Launcher.CalculationFailure) -> String {
+    private static func message(of failure: CalculationProblem) -> String {
         switch failure {
         case .divisionByZero: "0 では割れません"
         case .outOfRange: "桁が多すぎて計算できません"

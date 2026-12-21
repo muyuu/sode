@@ -1,4 +1,5 @@
 import Foundation
+import SodeCore
 
 /// ランチャーから起動できるアプリ。
 public struct Application: Equatable, Sendable {
@@ -17,17 +18,8 @@ public struct Application: Equatable, Sendable {
         self.otherNames = otherNames
     }
 
-    var names: [String] { [name] + otherNames }
-}
-
-/// ランチャーに並べるアプリの出どころ。
-@MainActor
-public protocol ApplicationCatalog: AnyObject {
-    /// 今あるアプリ。並びは、同じ強さで一致したときに一覧に出す順。
-    ///
-    /// キー入力のたびに読まれるので、読むたびに探し直さない。
-    var applications: [Application] { get }
-
-    /// アプリの探し直しを始める。終わるのを待たずに戻り、終わると `applications` が置き換わる。
-    func reload()
+    /// ランチャーに渡す形。識別子は、バンドルの場所のパス。
+    public var launcherApplication: LauncherApplication {
+        LauncherApplication(id: url.path(percentEncoded: false), name: name, otherNames: otherNames)
+    }
 }

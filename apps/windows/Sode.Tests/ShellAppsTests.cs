@@ -32,7 +32,7 @@ public class ShellAppsTests
     {
         var apps = StaThread.Run(ShellApps.Scan);
 
-        var icons = apps.Take(20).Select(app => StaThread.Run(() => ShellApps.LoadIcon(app, 48))).ToList();
+        var icons = apps.Take(20).Select(app => StaThread.Run(() => ShellApps.LoadIcon(app.Id, 48))).ToList();
 
         var loaded = icons.Where(icon => icon is not null).ToList();
         Assert.NotEmpty(loaded);
@@ -45,7 +45,7 @@ public class ShellAppsTests
     {
         var notepad = Path.Combine(Environment.SystemDirectory, "notepad.exe");
 
-        var icon = StaThread.Run(() => ShellApps.LoadIcon(new(notepad, "notepad"), 48));
+        var icon = StaThread.Run(() => ShellApps.LoadIcon(notepad, 48));
 
         Assert.NotNull(icon);
     }
@@ -53,7 +53,7 @@ public class ShellAppsTests
     [Fact]
     public void 無いアプリのアイコンは_得られない()
     {
-        var icon = StaThread.Run(() => ShellApps.LoadIcon(new("sode.tests.no-such-app", "none"), 48));
+        var icon = StaThread.Run(() => ShellApps.LoadIcon("sode.tests.no-such-app", 48));
 
         Assert.Null(icon);
     }
