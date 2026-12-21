@@ -22,12 +22,29 @@ jobs:
       macos: ${{ steps.changes.outputs.macos }}
       windows: ${{ steps.changes.outputs.windows }}
       package: ${{ steps.changes.outputs.package }}
+      version: ${{ steps.changes.outputs.version }}
 
     steps:
+      # 取り出すのは、PR を base に取り込んだコミット。1 つ目の親が base になる。
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
       # コアのインターフェイスを変えてアプリが壊れたことは、その OS でしか分からない。
       # macOS と Windows の CI は時間がかかるので、関わる変更のときだけ実行する。
+      # 版を上げるだけの PR は、タグのときのビルドで確かめるので、版の書式と Cargo.lock との整合だけを見る。
       - id: changes
         run: |
+          if [ "$(.github/scripts/version-only.sh HEAD^1 HEAD)" = true ]; then
+            echo "版だけの変更"
+            for name in core macos windows package; do
+              echo "$name=false" | tee -a "$GITHUB_OUTPUT"
+            done
+            echo "version=true" | tee -a "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "version=false" | tee -a "$GITHUB_OUTPUT"
+
           files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" \
             --jq '.[] | .filename, (.previous_filename // empty)' | grep -vE '\.md$|^docs/' || true)
           echo "$files"
@@ -37,7 +54,7 @@ jobs:
             echo "$1=$result" | tee -a "$GITHUB_OUTPUT"
           }
 
-          shared='^(core|tools|\.cargo)/|^Cargo\.(toml|lock)$|^\.github/workflows/pr\.yml$'
+          shared='^(core|tools|\.cargo|\.github/scripts)/|^Cargo\.(toml|lock)$|^\.github/workflows/(pr|main-changes)\.yml$'
           changed core '.'
           changed macos "$shared|^apps/macos/|^\.github/workflows/macos\.yml$"
           changed windows "$shared|^apps/windows/|^global\.json$|^\.github/workflows/windows\.yml$"
@@ -66,8 +83,30 @@ jobs:
     if: needs.changes.outputs.package == 'true'
     uses: ./.github/workflows/package.yml
 
+  version:
+    needs: changes
+    if: needs.changes.outputs.version == 'true'
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Cargo.lock が Cargo.toml と合っていることを確かめる
+        run: cargo metadata --locked --format-version 1 > /dev/null
+
+      # macOS のアプリの版（CFBundleVersion）には、数を . で区切ったものしか書けない。
+      - name: 版が「数.数.数」であることを確かめる
+        run: |
+          version=$(cargo pkgid --package sode-core)
+          version=${version##*[#@]}
+
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::コアの版 $version は、数.数.数 の形でない。"
+            exit 1
+          fi
+
   required:
-    needs: [changes, core, macos, windows, package]
+    needs: [changes, core, macos, windows, package, version]
     # 付けないと、失敗したときに飛ばされる。飛ばされた検査は、成功として扱われる。
     if: always()
     runs-on: ubuntu-latest
