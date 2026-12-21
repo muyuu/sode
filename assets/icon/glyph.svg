@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <!-- 袂（たもと）: 袖の袋に、紙を入れておく形。紙は、袖との間に隙間を空けて抜く。 -->
+  <mask id="paper">
+    <rect width="24" height="24" fill="#fff"/>
+    <path d="M3 2 H9 V10 H21 V13 A9 9 0 0 1 12 22 H3 Z" fill="#000" stroke="#000" stroke-width="3" stroke-linejoin="round"/>
+  </mask>
+  <g fill="currentColor">
+    <rect x="11" y="2" width="9" height="12" rx="1.6" mask="url(#paper)"/>
+    <path d="M3 2 H9 V10 H21 V13 A9 9 0 0 1 12 22 H3 Z"/>
+  </g>
+</svg>
