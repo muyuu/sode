@@ -455,6 +455,11 @@ extension LauncherPanelController: NSTableViewDataSource, NSTableViewDelegate {
             cell.show(application)
             return cell
 
+        case .folder(let folder):
+            let cell: ApplicationCellView = reusableCell(in: tableView)
+            cell.show(folder)
+            return cell
+
         case .command(let command):
             let cell: ApplicationCellView = reusableCell(in: tableView)
             cell.show(command)

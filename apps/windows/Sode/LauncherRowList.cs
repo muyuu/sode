@@ -120,6 +120,7 @@ internal sealed class LauncherRowList : ListBox
     {
         LauncherRow.Keyword keyword => PresentKeyword(keyword.KeywordValue),
         LauncherRow.Application application => PresentApp(application.ApplicationValue),
+        LauncherRow.Folder folder => PresentFolder(folder.FolderValue),
         LauncherRow.HistoryEntry entry => entry.Entry.Content switch
         {
             Content.Text text => PresentText(EntrySummary.Of(text.TextValue)),
@@ -158,6 +159,26 @@ internal sealed class LauncherRowList : ListBox
 
     private UIElement PresentApp(LauncherApplication app)
     {
+        var panel = new DockPanel();
+        panel.Children.Add(ShellIcon(app.Id));
+        panel.Children.Add(Line(app.Name));
+
+        return panel;
+    }
+
+    /// <summary>アプリと見分けられるよう、右端に「フォルダ」と添える。</summary>
+    private UIElement PresentFolder(LauncherFolder folder)
+    {
+        var panel = new DockPanel();
+        panel.Children.Add(ShellIcon(folder.Path));
+        panel.Children.Add(Count("フォルダ"));
+        panel.Children.Add(Line(folder.Name));
+
+        return panel;
+    }
+
+    private Image ShellIcon(string path)
+    {
         var icon = new Image
         {
             Width = 24,
@@ -166,14 +187,10 @@ internal sealed class LauncherRowList : ListBox
             VerticalAlignment = VerticalAlignment.Center,
         };
         RenderOptions.SetBitmapScalingMode(icon, BitmapScalingMode.HighQuality);
-        _icons.Load(app.Id, source => icon.Source = source);
-
-        var panel = new DockPanel();
+        _icons.Load(path, source => icon.Source = source);
         DockPanel.SetDock(icon, Dock.Left);
-        panel.Children.Add(icon);
-        panel.Children.Add(Line(app.Name));
 
-        return panel;
+        return icon;
     }
 
     private static UIElement PresentCommand(SystemCommand command)
@@ -358,7 +375,7 @@ internal sealed class LauncherRowList : ListBox
         VerticalAlignment = VerticalAlignment.Center,
     };
 
-    /// <summary>行の右端に添える数。</summary>
+    /// <summary>行の右端に添える、控えめな文字。</summary>
     private static TextBlock Count(string text)
     {
         var count = new TextBlock

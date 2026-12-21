@@ -10,7 +10,9 @@ use std::time::SystemTime;
 
 use crate::{AppCandidate, AppUsageError, app_usage};
 use crate::{Entry, EntryId, HistoryError, history};
-use crate::{LauncherApplication, LauncherOutcome, LauncherState, LauncherStores, launcher};
+use crate::{
+    LauncherApplication, LauncherFolder, LauncherOutcome, LauncherState, LauncherStores, launcher,
+};
 use crate::{Snippet, SnippetError, SnippetId, snippets};
 use crate::{SnippetManagerState, snippet_manager};
 
@@ -426,9 +428,17 @@ impl Launcher {
         self.lock().set_applications(applications);
     }
 
+    /// 並べるフォルダを `folders` にする。並びは、同じ強さで一致したときに一覧に出す順。
+    ///
+    /// 一覧は変えない。次に入力を変えるか出し直したときに、このフォルダで並べる。
+    /// フォルダの登録が変わるたびに呼ぶ。
+    pub fn set_folders(&self, folders: Vec<LauncherFolder>) {
+        self.lock().set_folders(folders);
+    }
+
     /// 最初の状態にする。確定できなかった理由は消える。
     ///
-    /// 前に出したときに、最初の状態の行（アプリ・OS の操作・式の結果）を確定して閉じていれば、
+    /// 前に出したときに、最初の状態の行（アプリ・フォルダ・OS の操作・式の結果）を確定して閉じていれば、
     /// そのときの入力を入れ、一覧を絞って先頭を選ぶ。それ以外は、入力を空にする。
     /// 入れた入力は、その次に出すときには残らない。
     pub fn open(&self) {
@@ -829,6 +839,33 @@ mod tests {
             })
             .collect();
         assert_eq!(names, ["Notion", "Notes"]);
+    }
+
+    #[test]
+    fn ランチャーは_渡したフォルダを並べ_確定するとそのフォルダを開くことになる() {
+        let dir = tempfile::tempdir().unwrap();
+        let history = Arc::new(History::open(store_path(&dir)).unwrap());
+        let launcher = Launcher::new(history, None, None);
+        let downloads = LauncherFolder {
+            path: "/Users/someone/Downloads".to_string(),
+            name: "ダウンロード".to_string(),
+        };
+
+        launcher.set_folders(vec![downloads.clone()]);
+        launcher.set_query("downl".to_string());
+
+        assert_eq!(
+            launcher.state().rows,
+            [crate::LauncherRow::Folder {
+                folder: downloads.clone()
+            }]
+        );
+        assert_eq!(
+            launcher.confirm(),
+            LauncherOutcome::Finished {
+                action: Some(crate::LauncherAction::OpenFolder { folder: downloads })
+            }
+        );
     }
 
     #[test]

@@ -1,4 +1,5 @@
 import Foundation
+import SodeCore
 
 /// ランチャーから開くフォルダとして、ユーザーが登録したもの。
 @MainActor
@@ -9,6 +10,17 @@ public final class OpenFolders {
 
     /// 登録した順。今は無いフォルダも入っている。
     public private(set) var folders: [URL]
+
+    /// `folders` が変わった後に呼ばれる。
+    public var onChange: (() -> Void)?
+
+    /// ランチャーに渡す形。名前は Finder に出る名前で、言語の設定によって変わる。
+    public var launcherFolders: [LauncherFolder] {
+        folders.map { folder in
+            LauncherFolder(
+                path: folder.path, name: FileManager.default.displayName(atPath: folder.path))
+        }
+    }
 
     /// `storage` に保存してあるフォルダで作る。保存していないときと、読めない値のときは、`defaults` を
     /// 登録してあるものとして扱う。空の登録を保存したときは、空のまま。
@@ -33,12 +45,15 @@ public final class OpenFolders {
 
     /// `folders` にあるフォルダの登録を外して、保存する。フォルダそのものには手を加えない。
     public func remove(_ folder: URL) {
+        guard folders.contains(folder) else { return }
+
         folders.removeAll { $0 == folder }
         save()
     }
 
     private func save() {
         storage.set(folders.map(\.path), forKey: Self.key)
+        onChange?()
     }
 
     private static func normalize(_ folder: URL) -> URL {

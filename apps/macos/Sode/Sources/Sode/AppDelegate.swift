@@ -59,12 +59,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let openFolders = OpenFolders(
             storage: UserDefaults.standard,
             defaults: [URL.downloadsDirectory, URL.desktopDirectory, URL.documentsDirectory])
+        openFolders.onChange = { [weak openFolders] in
+            guard let openFolders else { return }
+            launcher.setFolders(folders: openFolders.launcherFolders)
+        }
+        launcher.setFolders(folders: openFolders.launcherFolders)
 
         let launcherPanel = LauncherPanelController(
             launcher: launcher, applications: applications, history: history,
             onFinish: { [weak self] action in
                 switch action {
                 case .openApplication(let application): self?.open(application)
+                case .openFolder(let folder): self?.open(folder)
                 case .pasteClipboard: self?.pasteToFrontmostApp()
                 case .openSnippetManager: self?.showSnippets()
                 case .perform(let command): self?.perform(command)
@@ -195,6 +201,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.async {
                 self?.showCannotOpen(application, reason: reason)
             }
+        }
+    }
+
+    /// フォルダを Finder で開く。開けないときは、理由を表示する。
+    private func open(_ folder: LauncherFolder) {
+        do {
+            try FolderOpener.open(URL(filePath: folder.path, directoryHint: .isDirectory))
+        } catch {
+            logger.error("フォルダを開けない: \(String(describing: error), privacy: .public)")
+
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "「\(folder.name)」を開けませんでした"
+            alert.informativeText = "\(folder.path)\n\n\(String(describing: error))"
+            alert.addButton(withTitle: "OK")
+
+            NSApp.activate(ignoringOtherApps: true)
+            alert.runModal()
         }
     }
 
