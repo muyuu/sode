@@ -26,6 +26,7 @@ public class SettingsWindowTests
                 var window = new SettingsWindow(
                     new HotKeySetting(settings, _ => null), appFolders,
                     new StartupSetting(new FakeStartupRegistration(), @"C:\Sode.exe"));
+                ShowPane(window, "アプリ");
                 RunMessageLoop(TimeSpan.FromSeconds(2));
 
                 return Texts(window).Count(text => text.Contains("無いか、読めません"));
@@ -83,6 +84,16 @@ public class SettingsWindowTests
         checkBox.IsChecked = isChecked;
         checkBox.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
     }
+
+    private static void ShowPane(SettingsWindow window, string title)
+    {
+        var list = Descendants(window).OfType<ListBox>().Single();
+        list.SelectedItem = list.Items.OfType<ListBoxItem>().Single(item => Equals(item.Content, title));
+    }
+
+    private static IEnumerable<DependencyObject> Descendants(DependencyObject element) =>
+        LogicalTreeHelper.GetChildren(element).OfType<DependencyObject>()
+            .SelectMany(child => Descendants(child).Prepend(child));
 
     private static void RunMessageLoop(TimeSpan duration)
     {

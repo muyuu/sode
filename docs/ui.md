@@ -33,7 +33,7 @@ macOS と Windows の画面に共通する作り方。画面ごとの振る舞�
 |---|---|---|---|
 | ランチャー | `Launcher` | `LauncherPanelController`、行は `LauncherRowCells` | `LauncherWindow`、行は `LauncherRowList` |
 | スニペットの管理 | コアの `SnippetManager` | `SnippetManagerView` | `SnippetManagerWindow` |
-| 設定 | 項目ごと（`HotKeySetting`、`LaunchAtLogin` など） | `SettingsView` が、項目ごとのビュー（`HotKeySettingView` など）を並べる | `SettingsWindow` が、項目ごとのビュー（`HotKeySection` など）を並べる |
+| 設定 | 設定ごと（`HotKeySetting`、`LaunchAtLogin` など）。選んでいる項目は、ビューが持つ | `SettingsViewController` が、項目ごとに、設定ごとのビュー（`HotKeySettingView` など）を並べる | `SettingsWindow` が、項目ごとに、設定ごとのビュー（`HotKeySection` など）を並べる |
 
 ## ファイルの分け方
 
