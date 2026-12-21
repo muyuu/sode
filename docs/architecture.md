@@ -16,6 +16,7 @@ sode は、OS に依存しないコアと、OS ごとのアプリで構成する
 | `apps/windows/Sode.Core/` | C# | コアの C# バインディングのプロジェクト |
 | `apps/windows/*.Tests/` | C# | 名前から `.Tests` を除いたプロジェクトのテスト |
 | `tools/uniffi-bindgen-swift/` | Rust | Swift バインディングの生成器 |
+| `assets/icon/` | SVG・Python | アイコンの元の絵と、各アプリのアイコンを作るスクリプト |
 
 ## コアとアプリの分担
 
@@ -71,6 +72,7 @@ sode は、OS に依存しないコアと、OS ごとのアプリで構成する
   - `SodeKit`: OS 連携のうち判断を含むものと、画面の状態。OS の API を差し替えられる形で受け取り、テストで確認する。
 - `apps/macos/build-app.sh` が、ビルドして `apps/macos/build/Sode.app` にまとめる。先に `generate-bindings.sh` でバインディングを生成しておく。
 - バンドルの設定は `apps/macos/Sode/Info.plist` に書く。版は、まとめるときにコアの版になる。
+- `apps/macos/Sode/Resources/` のファイルは、まとめるときにバンドルの `Contents/Resources/` に入れる。アプリのアイコン（`AppIcon.icns`）とメニューバーのアイコンがある。
 - 対応する最低の macOS は、`apps/macos/Sode/Package.swift`・`apps/macos/SodeCore/Package.swift`・`apps/macos/Sode/Info.plist`・`apps/macos/generate-bindings.sh` に書く。変えるときは、すべてを合わせる。
 
 ### 署名と入れ替え
@@ -87,6 +89,7 @@ sode は、OS に依存しないコアと、OS ごとのアプリで構成する
 ### 常駐
 
 - メニューバーに常駐し、Dock には出ない。メニューから、ランチャー・スニペットの管理・設定を開き、終了する。
+- メニューバーのアイコンは、単色の template 画像。メニューバーの明るさに合わせて、macOS が色を付ける。
 - 履歴は `~/Library/Application Support/sode/history.db` に、スニペットは同じ場所の `snippets.db` に、アプリを開いた記録は `usage.db` に保存する。
 - 履歴を開けないときは、理由を表示して終了する。保存先には手を加えない。
 - スニペットを開けないときは、常駐を続ける。履歴の記録と貼り付けは、スニペットが無くても働く。理由は、スニペットの管理を開こうとしたときに表示する。保存先には手を加えない。
@@ -428,7 +431,7 @@ sode は、OS に依存しないコアと、OS ごとのアプリで構成する
 - 色は、Fluent テーマの色の名前で参照する。値を写して持たない。使う名前は `Sode` の `ThemeBrush` にまとめる。
 - テーマの見た目は型ごとに当たり、継承した型には当たらない。コントロールを継承したときは、元の型の見た目（`Style`）を参照させる。
 - ランチャーのモードの印は、アクセントカラーで出す。
-- 通知領域のアイコンの色は、sode の印なので、設定によらない。
+- 通知領域のアイコンの色は、sode の印なので、設定によらない。実行ファイルのアイコン（`apps/windows/Sode/sode.ico`）を、通知領域の大きさで読んで使う。
 
 ### ウインドウ
 
@@ -552,6 +555,21 @@ sode は、OS に依存しないコアと、OS ごとのアプリで構成する
 - 点が 0.1 を下回ったアプリは、開いたことのないアプリと同じに扱う。1 度だけ開いたアプリは、46 日ほどで元の並びに戻る。
 - 並べ方は、まず一致の強さで 2 つに分ける。名前か語の先頭に一致したものが先、途中に一致しただけのものが後。それぞれの中を、点の高い順、一致の強い順に並べる。
 - 数えるのは、ランチャーで確定したものだけ。
+
+## アイコン
+
+- 形は 1 つで、アプリのアイコンにも、メニューバーと通知領域のアイコンにも使う。元の絵は `assets/icon/glyph.svg`。
+- 色は藍。アプリのアイコンは、藍の背景に白で形を抜く。メニューバーのアイコンだけは、形を単色で使う。
+- `assets/icon/generate.py` が、元の絵から各アプリのアイコンを作る。元の絵を変えたら、実行して、作ったものもコミットする。実行には macOS と、`rsvg-convert`（Homebrew の librsvg）が要る。アプリのビルドでは作らないので、Windows のビルドにはどちらも要らない。
+
+| 作るもの | 使うところ | 大きさ |
+|---|---|---|
+| `apps/macos/Sode/Resources/AppIcon.icns` | macOS のアプリのアイコン | 16〜1024px |
+| `apps/macos/Sode/Resources/StatusIcon.png`・`StatusIcon@2x.png` | メニューバー | 18pt |
+| `apps/windows/Sode/sode.ico` | `Sode.exe` のアイコンと、通知領域 | 16〜256px |
+
+- macOS のアプリのアイコンは、1024px の枠に、macOS の決まりの大きさ（824px、角の半径 185px）で背景を置く。
+- Windows のアイコンは、通知領域の 16px でも形が読めるよう、枠いっぱいに背景を置く。64px までは DIB、それより大きいものは PNG で入れる。
 
 ## バージョン
 
