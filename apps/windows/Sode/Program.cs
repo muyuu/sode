@@ -104,7 +104,8 @@ internal static class Program
 
         using var launcher = new Launcher(history, snippets, appUsage);
         var plugins = new PluginRegistry(
-            [new AppPlugin(), new FolderPlugin(), new SystemPlugin()], launcher, new PluginPreferences(settings));
+            [new AppPlugin(), new FolderPlugin(), new SystemPlugin(), new SystemSettingsPlugin()],
+            launcher, new PluginPreferences(settings));
         plugins.Start();
 
         var window = new LauncherWindow(

@@ -11,6 +11,23 @@ public class KnownAppNamesTests
         Assert.Equal(new[] { expected }, KnownAppNames.Of(id));
     }
 
+    [Theory]
+    [InlineData("設定")]
+    [InlineData("環境設定")]
+    [InlineData("システム設定")]
+    [InlineData("settings")]
+    [InlineData("system settings")]
+    [InlineData("preferences")]
+    [InlineData("system preferences")]
+    [InlineData("prefs")]
+    public void 設定アプリは_ほかの呼び名でも見つかる(string name)
+    {
+        var names = KnownAppNames.Of(
+            "windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel");
+
+        Assert.Contains(name, names, StringComparer.OrdinalIgnoreCase);
+    }
+
     [Fact]
     public void 大文字と小文字を区別しない()
     {

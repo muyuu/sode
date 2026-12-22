@@ -12,4 +12,6 @@
   <Project Path="../../plugins/folder/windows/FolderPlugin.Tests/FolderPlugin.Tests.csproj" />
   <Project Path="../../plugins/system/windows/SystemPlugin/SystemPlugin.csproj" />
   <Project Path="../../plugins/system/windows/SystemPlugin.Tests/SystemPlugin.Tests.csproj" />
+  <Project Path="../../plugins/system-settings/windows/SystemSettingsPlugin/SystemSettingsPlugin.csproj" />
+  <Project Path="../../plugins/system-settings/windows/SystemSettingsPlugin.Tests/SystemSettingsPlugin.Tests.csproj" />
 </Solution>
