@@ -47,4 +47,6 @@ jobs:
 
       - run: apps/macos/build-app.sh
 
+      - run: apps/macos/test-display-version.sh
+
       - run: apps/macos/test-install-app.sh

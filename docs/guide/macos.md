@@ -184,6 +184,8 @@ env DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer SODE_CODESIGN_IDENT
 
 ## 入れ替える
 
+今の版は、設定の右下に出る。
+
 ダウンロードした版は、次のように入れ替える。
 
 1. メニューバーのアイコンから「sode を終了」を選ぶ。

@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Reflection;
 using System.Windows;
 using System.Windows.Threading;
 using Sode.Core;
@@ -52,6 +53,10 @@ internal static class Program
     private static string AppUsagePath => PathInDataFolder("usage.db");
 
     private static string SettingsPath => PathInDataFolder("settings.json");
+
+    private static string DisplayVersion =>
+        typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()
+            ?.InformationalVersion ?? "";
 
     private static string PathInDataFolder(string name) => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "sode", name);
@@ -136,7 +141,7 @@ internal static class Program
             Trace.TraceError($"サインイン時の起動の登録を、今の場所に直せない: {problem}");
         }
 
-        var settingsWindow = new SettingsWindow(hotKey, startup, plugins.Plugins);
+        var settingsWindow = new SettingsWindow(hotKey, startup, plugins.Plugins, DisplayVersion);
         window.SettingsRequested += settingsWindow.ShowInFront;
 
         void Quit()

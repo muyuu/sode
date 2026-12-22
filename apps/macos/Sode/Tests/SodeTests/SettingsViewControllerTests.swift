@@ -29,7 +29,7 @@ struct SettingsViewControllerTests {
         let general = NSView()
         let plugin = FakePlugin()
         let controller = SettingsViewController(
-            defaults: defaults, general: [general], plugins: [plugin])
+            defaults: defaults, general: [general], plugins: [plugin], version: "")
 
         return withExtendedLifetime(controller) {
             [("general", general), ("plugin.fake", plugin.view)]

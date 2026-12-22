@@ -19,6 +19,9 @@
 	<string>0.0.0</string>
 	<key>CFBundleVersion</key>
 	<string>0.0.0</string>
+	<!-- 設定に出す版。build-app.sh が、ローカルのビルドかが分かる形に書き換える。 -->
+	<key>SodeDisplayVersion</key>
+	<string>0.0.0</string>
 	<!-- Package.swift の platforms と合わせる。 -->
 	<key>LSMinimumSystemVersion</key>
 	<string>13.0</string>
