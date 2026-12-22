@@ -727,12 +727,12 @@ sode は、OS に依存しないコアと、OS ごとのアプリで構成する
 - タグを push すると、`.github/workflows/release.yml` が両方のアプリをビルドし、GitHub の Release に載せる。ビルドは、PR と手動の実行でも使う `package.yml` が行う。どちらかに失敗したら、Release を作らない。
 - ファイル名に版を入れない。README から、最新の版に同じ URL でリンクするため。
 - macOS: `Sode.app` を zip にする。証明書を使わない署名なので、入れ替えるとアクセシビリティの許可が外れる。Apple シリコン向けだけを作る。
-- Windows: .NET とコアの DLL を含む 1 つの実行ファイルにする。`apps/windows/publish.ps1` が作る。WPF とコアの DLL は、起動時に一時フォルダへ取り出される。x64 向けだけを作る。
+- Windows: .NET とコアの DLL を含む 1 つの実行ファイル `Sode.exe` にし、zip にする。OS と CPU は zip の名前に付け、実行ファイルの名前には付けない。`apps/windows/publish.ps1` が作る。WPF とコアの DLL は、起動時に一時フォルダへ取り出される。x64 向けだけを作る。
 - 含むソフトウェアのライセンス表記（`THIRD-PARTY-NOTICES.md`）は、配布するファイルを作るたびに生成する。リポジトリには置かない。
   - Rust のクレートの部分は、`cargo about` が `Cargo.lock` から作る。設定は `about.toml`、テンプレートは `about.hbs`。ビルドのときにだけ使う依存と、sode 自身のクレートは含めない。
   - SQLite、UniFFI が生成したコード、Rust の標準ライブラリ、.NET は、テンプレートに書く。
   - `about.toml` で許していないライセンスの依存があると、生成に失敗し、Release を作らない。依存を変える PR でも生成する。
-  - macOS ではアプリの `Contents/Resources/` に入れる。Windows は 1 つの実行ファイルなので入れない。どちらの分も、Release に 3 つ目のファイルとして載せる。
+  - macOS ではアプリの `Contents/Resources/` に入れる。Windows の zip には、`Sode.exe` だけを入れる。どちらの分も、Release に 3 つ目のファイルとして載せる。
 
 ## 確認
 
