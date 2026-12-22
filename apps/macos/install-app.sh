@@ -33,39 +33,6 @@ requirement_of() {
     codesign --display --requirements - "$1" 2> /dev/null | sed -n 's/^.*designated => //p'
 }
 
-# $1 のバンドル ID で動いているアプリの、プロセスの番号と場所を、1 行に 1 つずつ出す。
-running_apps() {
-    osascript -l JavaScript - "$1" << 'JXA'
-ObjC.import("AppKit");
-function run([id]) {
-    return $.NSRunningApplication.runningApplicationsWithBundleIdentifier(id).js
-        .map((app) => `${app.processIdentifier} ${app.bundleURL.path.js}`)
-        .join("\n");
-}
-JXA
-}
-
-# シグナルで終わらせると、アプリは保存していないスニペットを保存できない。
-# メニューの「終了」と同じ頼み方をする。
-ask_to_quit() {
-    osascript -l JavaScript - "$1" << 'JXA'
-ObjC.import("AppKit");
-function run([id]) {
-    $.NSRunningApplication.runningApplicationsWithBundleIdentifier(id).js
-        .forEach((app) => app.terminate);
-}
-JXA
-}
-
-wait_for_exit() {
-    for _ in $(seq 50); do
-        kill -0 "$1" 2> /dev/null || return 0
-        sleep 0.2
-    done
-
-    return 1
-}
-
 bundle_id=$(bundle_id_of "$app")
 
 if [ -e "$dest" ] && [ "$(bundle_id_of "$dest")" != "$bundle_id" ]; then
@@ -109,21 +76,7 @@ old_requirement=""
 [ ! -e "$dest" ] || old_requirement=$(requirement_of "$dest")
 new_requirement=$(requirement_of "$work/new.app")
 
-running=$(running_apps "$bundle_id")
-if [ -n "$running" ]; then
-    echo "sode を終了します。"
-    ask_to_quit "$bundle_id"
-
-    while read -r pid path; do
-        if ! wait_for_exit "$pid"; then
-            echo "sode が終了しません。保存できないスニペットがあるときは、保存するか取り消してください。" >&2
-            exit 1
-        fi
-        quit_app=$path
-    done << EOF
-$running
-EOF
-fi
+quit_app=$("$root/apps/macos/quit-app.sh" "$bundle_id")
 
 [ ! -e "$dest" ] || mv "$dest" "$work/old.app"
 mv "$work/new.app" "$dest"
