@@ -26,24 +26,6 @@ internal sealed class LauncherRowList : ListBox
     /// <summary>Segoe MDL2 Assets の、重なった書類の絵。</summary>
     private const string DocumentsGlyph = "\uE8C8";
 
-    /// <summary>Segoe MDL2 Assets の、月の絵。</summary>
-    private const string MoonGlyph = "\uE708";
-
-    /// <summary>Segoe MDL2 Assets の、錠の絵。</summary>
-    private const string LockGlyph = "\uE72E";
-
-    /// <summary>Segoe MDL2 Assets の、人の絵。</summary>
-    private const string PersonGlyph = "\uE77B";
-
-    /// <summary>Segoe MDL2 Assets の、回る矢印の絵。</summary>
-    private const string RefreshGlyph = "\uE72C";
-
-    /// <summary>Segoe MDL2 Assets の、電源の絵。</summary>
-    private const string PowerGlyph = "\uE7E8";
-
-    /// <summary>Segoe MDL2 Assets の、音を切ったスピーカーの絵。</summary>
-    private const string MuteGlyph = "\uE74F";
-
     private readonly AppIcons _icons;
     private readonly ImageThumbnails<ImageSource> _thumbnails;
 
@@ -119,8 +101,6 @@ internal sealed class LauncherRowList : ListBox
     private UIElement Present(LauncherRow row, ListBoxItem container) => row switch
     {
         LauncherRow.Keyword keyword => PresentKeyword(keyword.KeywordValue),
-        LauncherRow.Application application => PresentApp(application.ApplicationValue),
-        LauncherRow.Folder folder => PresentFolder(folder.FolderValue),
         LauncherRow.HistoryEntry entry => entry.Entry.Content switch
         {
             Content.Text text => PresentText(EntrySummary.Of(text.TextValue)),
@@ -133,7 +113,6 @@ internal sealed class LauncherRowList : ListBox
             "スニペットはまだありません", Line("スニペットの管理を開いて、追加する")),
         LauncherRow.CalculationResult result => PresentCalculation(ResultText(result.Calculation)),
         LauncherRow.CalculationFailure failure => PresentCalculation(FailureText(failure.Problem)),
-        LauncherRow.Command command => PresentCommand(command.CommandValue),
         LauncherRow.Item item => PresentItem(item.ItemValue),
         _ => throw new ArgumentOutOfRangeException(nameof(row)),
     };
@@ -158,36 +137,19 @@ internal sealed class LauncherRowList : ListBox
         return panel;
     }
 
-    private UIElement PresentApp(LauncherApplication app)
-    {
-        var panel = new DockPanel();
-        panel.Children.Add(ShellIcon(app.Id));
-        panel.Children.Add(Line(app.Name));
-
-        return panel;
-    }
-
-    /// <summary>アプリと見分けられるよう、右端に「フォルダ」と添える。</summary>
-    private UIElement PresentFolder(LauncherFolder folder)
-    {
-        var panel = new DockPanel();
-        panel.Children.Add(ShellIcon(folder.Path));
-        panel.Children.Add(Count("フォルダ"));
-        panel.Children.Add(Line(folder.Name));
-
-        return panel;
-    }
-
     private UIElement PresentItem(LauncherItem item)
     {
-        var panel = new DockPanel();
-        panel.Children.Add(item.Icon switch
+        UIElement icon = item.Icon switch
         {
             LauncherIcon.File file => ShellIcon(file.Path),
             LauncherIcon.Folder folder => ShellIcon(folder.Path),
             LauncherIcon.Symbol symbol => Glyph(symbol.Name),
             _ => throw new ArgumentOutOfRangeException(nameof(item)),
-        });
+        };
+        DockPanel.SetDock(icon, Dock.Left);
+
+        var panel = new DockPanel();
+        panel.Children.Add(icon);
         if (item.Detail is { } detail)
         {
             panel.Children.Add(Count(detail));
@@ -208,30 +170,8 @@ internal sealed class LauncherRowList : ListBox
         };
         RenderOptions.SetBitmapScalingMode(icon, BitmapScalingMode.HighQuality);
         _icons.Load(path, source => icon.Source = source);
-        DockPanel.SetDock(icon, Dock.Left);
 
         return icon;
-    }
-
-    private static UIElement PresentCommand(SystemCommand command)
-    {
-        var icon = Glyph(command switch
-        {
-            SystemCommand.Sleep => MoonGlyph,
-            SystemCommand.LockScreen => LockGlyph,
-            SystemCommand.LogOut => PersonGlyph,
-            SystemCommand.Restart => RefreshGlyph,
-            SystemCommand.ShutDown => PowerGlyph,
-            SystemCommand.ToggleMute => MuteGlyph,
-            _ => throw new ArgumentOutOfRangeException(nameof(command)),
-        });
-        DockPanel.SetDock(icon, Dock.Left);
-
-        var panel = new DockPanel();
-        panel.Children.Add(icon);
-        panel.Children.Add(Line(command.Name()));
-
-        return panel;
     }
 
     private static UIElement PresentSnippet(Snippet snippet) =>

@@ -5,6 +5,8 @@ using System.Windows;
 using System.Windows.Threading;
 using Sode.Core;
 using Sode.Kit;
+using Sode.Plugin;
+using Sode.Plugins;
 
 namespace Sode;
 
@@ -67,18 +69,6 @@ internal static class Program
         var clipboard = new SystemClipboard();
 
         var settings = new SettingsStore(SettingsPath);
-        var appFolders = new AppFolderSetting(settings);
-        var openFolders = new OpenFolderSetting(settings, KnownFolders.Everyday());
-
-        // スタートメニューのアプリを先に並べる。同じものがフォルダにもあるときに、こちらが残る。
-        var apps = new InstalledApps(() => StaThread.Run<IReadOnlyList<InstalledApp>>(() =>
-        [
-            .. ShellApps.Scan(),
-            .. AppFolderScan.Apps(appFolders.Folders, ShellLink.TargetOf),
-        ]));
-
-        // 探している途中で設定が変わると、その探索は前の設定で終わる。終わってから、もう一度探す。
-        appFolders.Changed += () => apps.RefreshAsync().ContinueWith(_ => apps.Reload());
 
         // スニペットを開けなくても、履歴は使える。開けない理由は、スニペットを使おうとしたときに伝える。
         SnippetException? snippetsFailure = null;
@@ -113,15 +103,13 @@ internal static class Program
         using var thumbnailWorker = new SerialWorker("sode thumbnails");
 
         using var launcher = new Launcher(history, snippets, appUsage);
-        apps.Changed += () => launcher.SetApplications([.. apps.Apps.Select(app => app.ToLauncherApplication())]);
-        openFolders.Changed += () => launcher.SetFolders(FolderNames.ToLauncherFolders(openFolders.Folders));
-        launcher.SetFolders(FolderNames.ToLauncherFolders(openFolders.Folders));
-        // 最初にランチャーを出したときに、もう並べられるようにしておく。
-        apps.Reload();
+        var plugins = new PluginRegistry(
+            [new AppPlugin(), new FolderPlugin(), new SystemPlugin()], launcher, new PluginPreferences(settings));
+        plugins.Start();
 
         var window = new LauncherWindow(
-            launcher, apps, clipboard, new AppIcons(), HistoryThumbnails.Create(history, thumbnailWorker),
-            (action, previousWindow) => Finish(action, previousWindow, ShowSnippets));
+            launcher, plugins, clipboard, new AppIcons(), HistoryThumbnails.Create(history, thumbnailWorker),
+            (action, previousWindow) => Finish(action, previousWindow, plugins, ShowSnippets));
 
         // 終わるときは、変換を待っているコピーを入れ終えてから、履歴を閉じる。
         using var recorder = new HistoryRecorder(history, ImageConversion.ToPng);
@@ -144,7 +132,7 @@ internal static class Program
             Trace.TraceError($"サインイン時の起動の登録を、今の場所に直せない: {problem}");
         }
 
-        var settingsWindow = new SettingsWindow(hotKey, appFolders, openFolders, startup);
+        var settingsWindow = new SettingsWindow(hotKey, startup, plugins.Plugins);
         window.SettingsRequested += settingsWindow.ShowInFront;
 
         void Quit()
@@ -207,16 +195,13 @@ internal static class Program
         }
     }
 
-    private static void Finish(LauncherAction action, IntPtr previousWindow, Action showSnippets)
+    private static void Finish(
+        LauncherAction action, IntPtr previousWindow, PluginRegistry plugins, Action showSnippets)
     {
         switch (action)
         {
-            case LauncherAction.OpenApplication open:
-                Open(open.Application);
-                break;
-
-            case LauncherAction.OpenFolder open:
-                Open(open.Folder);
+            case LauncherAction.Run run:
+                Run(run.Item, run.PluginId, plugins);
                 break;
 
             case LauncherAction.PasteClipboard:
@@ -226,64 +211,22 @@ internal static class Program
             case LauncherAction.OpenSnippetManager:
                 showSnippets();
                 break;
-
-            case LauncherAction.Perform perform:
-                Perform(perform.Command);
-                break;
         }
     }
 
     /// <summary>
-    /// OS の操作を行う。行えないときは、理由を表示する。
+    /// 候補を、渡したプラグインに実行させる。実行できないときは、理由を表示する。
     /// </summary>
-    private static void Perform(SystemCommand command)
+    private static async void Run(LauncherItem item, string pluginId, PluginRegistry plugins)
     {
         try
         {
-            SystemControl.Perform(command);
+            await plugins.RunAsync(item, pluginId);
         }
-        catch (Win32Exception error)
+        catch (PluginFailureException error)
         {
-            Trace.TraceError($"{command}を行えない: {error}");
-            MessageBox.Show(
-                error.Message, $"「{command.Name()}」を行えませんでした", MessageBoxButton.OK,
-                MessageBoxImage.Warning);
-        }
-    }
-
-    /// <summary>
-    /// アプリを開く。開けないときは、理由を表示する。
-    /// </summary>
-    private static void Open(LauncherApplication app)
-    {
-        try
-        {
-            ShellApps.Open(app.Id);
-        }
-        catch (Exception error) when (error is Win32Exception or InvalidOperationException)
-        {
-            Trace.TraceError($"アプリを開けない: {error}");
-            MessageBox.Show(
-                error.Message, $"「{app.Name}」を開けませんでした", MessageBoxButton.OK,
-                MessageBoxImage.Warning);
-        }
-    }
-
-    /// <summary>
-    /// フォルダをエクスプローラーで開く。開けないときは、理由を表示する。
-    /// </summary>
-    private static void Open(LauncherFolder folder)
-    {
-        try
-        {
-            FolderOpener.Open(folder.Path);
-        }
-        catch (Exception error) when (error is FolderOpener.FolderProblemException or Win32Exception)
-        {
-            Trace.TraceError($"フォルダを開けない: {error}");
-            MessageBox.Show(
-                $"{folder.Path}\n\n{error.Message}", $"「{folder.Name}」を開けませんでした", MessageBoxButton.OK,
-                MessageBoxImage.Warning);
+            Trace.TraceError($"{pluginId} の候補を実行できない: {error}");
+            MessageBox.Show(error.Reason, error.Message, MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 

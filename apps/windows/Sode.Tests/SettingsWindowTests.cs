@@ -2,37 +2,62 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
-using System.Windows.Threading;
 using Sode.Kit;
+using Sode.Plugin;
 
 namespace Sode.Tests;
 
 public class SettingsWindowTests
 {
-    // アプリは、メッセージ ループが始まる前にウインドウを組み立てる。
+    private sealed class FakePlugin(string title, UIElement? view) : IPlugin
+    {
+        public string Id => title;
+
+        public string Title => title;
+
+        public void Start(IPluginHost host)
+        {
+        }
+
+        public Task RunAsync(PluginItem item) => Task.CompletedTask;
+
+        public UIElement? MakeSettingsView() => view;
+    }
+
+    private static SettingsWindow Open(string directory, params IPlugin[] plugins) => new(
+        new HotKeySetting(new SettingsStore(Path.Combine(directory, "settings.json")), _ => null),
+        new StartupSetting(new FakeStartupRegistration(), @"C:\Sode.exe"), plugins);
+
+    private static string[] Panes(SettingsWindow window) =>
+    [
+        .. Descendants(window).OfType<ListBox>().Single().Items.OfType<ListBoxItem>()
+            .Select(item => $"{(item.IsEnabled ? "" : "# ")}{item.Content}"),
+    ];
+
     [Fact]
-    public void メッセージ_ループの前に組み立てても_読めないフォルダにだけ_その旨が出る()
+    public void 一覧には_一般と_見出しの下に設定のあるプラグインが並び_選んだものだけが見える()
     {
         var directory = Directory.CreateTempSubdirectory("sode-");
         try
         {
-            var shown = StaThread.Run(() =>
+            StaThread.Run(() =>
             {
-                var settings = new SettingsStore(Path.Combine(directory.FullName, "settings.json"));
-                var appFolders = new AppFolderSetting(settings);
-                appFolders.Add(directory.FullName);
-                appFolders.Add(Path.Combine(directory.FullName, "missing"));
+                var one = new TextBlock();
+                var two = new TextBlock();
+                var window = Open(
+                    directory.FullName, new FakePlugin("一つ目", one), new FakePlugin("設定なし", null),
+                    new FakePlugin("二つ目", two));
 
-                var window = new SettingsWindow(
-                    new HotKeySetting(settings, _ => null), appFolders, new OpenFolderSetting(settings, []),
-                    new StartupSetting(new FakeStartupRegistration(), @"C:\Sode.exe"));
-                ShowPane(window, "アプリ");
-                RunMessageLoop(TimeSpan.FromSeconds(2));
+                Assert.Equal(new[] { "一般", "# プラグイン", "一つ目", "二つ目" }, Panes(window));
+                Assert.False(IsShown(one));
+                Assert.False(IsShown(two));
 
-                return Texts(window).Count(text => text.Contains("無いか、読めません"));
+                ShowPane(window, "二つ目");
+                Assert.False(IsShown(one));
+                Assert.True(IsShown(two));
+
+                return true;
             });
-
-            Assert.Equal(1, shown);
         }
         finally
         {
@@ -41,56 +66,14 @@ public class SettingsWindowTests
     }
 
     [Fact]
-    public void 開くフォルダは_フォルダの項目にあり_アプリの項目には無い()
+    public void 設定のあるプラグインが無ければ_見出しも出ない()
     {
         var directory = Directory.CreateTempSubdirectory("sode-");
         try
         {
-            var (inApplications, inFolders) = StaThread.Run(() =>
-            {
-                var settings = new SettingsStore(Path.Combine(directory.FullName, "settings.json"));
-                var window = new SettingsWindow(
-                    new HotKeySetting(settings, _ => null), new AppFolderSetting(settings),
-                    new OpenFolderSetting(settings, []),
-                    new StartupSetting(new FakeStartupRegistration(), @"C:\Sode.exe"));
-
-                ShowPane(window, "アプリ");
-                var applications = Descendants(window).OfType<OpenFolderSection>().Count(IsShown);
-
-                ShowPane(window, "フォルダ");
-                var folders = Descendants(window).OfType<OpenFolderSection>().Count(IsShown);
-
-                return (applications, folders);
-            });
-
-            Assert.Equal(0, inApplications);
-            Assert.Equal(1, inFolders);
-        }
-        finally
-        {
-            directory.Delete(recursive: true);
-        }
-    }
-
-    [Fact]
-    public void 開くフォルダのうち_無いものにだけ_その旨が出る()
-    {
-        var directory = Directory.CreateTempSubdirectory("sode-");
-        try
-        {
-            var shown = StaThread.Run(() =>
-            {
-                var settings = new SettingsStore(Path.Combine(directory.FullName, "settings.json"));
-                var openFolders = new OpenFolderSetting(
-                    settings, [directory.FullName, Path.Combine(directory.FullName, "missing")]);
-
-                var section = new OpenFolderSection(openFolders);
-                RunMessageLoop(TimeSpan.FromSeconds(2));
-
-                return Texts(section).Count(text => text.Contains("見つかりません"));
-            });
-
-            Assert.Equal(1, shown);
+            Assert.Equal(
+                new[] { "一般" },
+                StaThread.Run(() => Panes(Open(directory.FullName, new FakePlugin("設定なし", null)))));
         }
         finally
         {
@@ -171,20 +154,6 @@ public class SettingsWindowTests
     private static IEnumerable<DependencyObject> Descendants(DependencyObject element) =>
         LogicalTreeHelper.GetChildren(element).OfType<DependencyObject>()
             .SelectMany(child => Descendants(child).Prepend(child));
-
-    private static void RunMessageLoop(TimeSpan duration)
-    {
-        var frame = new DispatcherFrame();
-        var timer = new DispatcherTimer { Interval = duration };
-        timer.Tick += (_, _) =>
-        {
-            timer.Stop();
-            frame.Continue = false;
-        };
-        timer.Start();
-
-        Dispatcher.PushFrame(frame);
-    }
 
     /// <summary>
     /// <paramref name="element"/> の中の、隠されていないテキスト。

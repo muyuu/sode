@@ -3,6 +3,13 @@
   <Project Path="Sode.Tests/Sode.Tests.csproj" />
   <Project Path="Sode.Kit/Sode.Kit.csproj" />
   <Project Path="Sode.Kit.Tests/Sode.Kit.Tests.csproj" />
+  <Project Path="Sode.Plugin/Sode.Plugin.csproj" />
   <Project Path="Sode.Core/Sode.Core.csproj" />
   <Project Path="Sode.Core.Tests/Sode.Core.Tests.csproj" />
+  <Project Path="../../plugins/app/windows/AppPlugin/AppPlugin.csproj" />
+  <Project Path="../../plugins/app/windows/AppPlugin.Tests/AppPlugin.Tests.csproj" />
+  <Project Path="../../plugins/folder/windows/FolderPlugin/FolderPlugin.csproj" />
+  <Project Path="../../plugins/folder/windows/FolderPlugin.Tests/FolderPlugin.Tests.csproj" />
+  <Project Path="../../plugins/system/windows/SystemPlugin/SystemPlugin.csproj" />
+  <Project Path="../../plugins/system/windows/SystemPlugin.Tests/SystemPlugin.Tests.csproj" />
 </Solution>

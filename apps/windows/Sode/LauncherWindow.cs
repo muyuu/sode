@@ -15,7 +15,7 @@ namespace Sode;
 internal sealed class LauncherWindow : Window
 {
     private readonly Launcher _launcher;
-    private readonly InstalledApps _apps;
+    private readonly PluginRegistry _plugins;
     private readonly IClipboard _clipboard;
     private readonly Action<LauncherAction, IntPtr> _onFinish;
 
@@ -34,18 +34,18 @@ internal sealed class LauncherWindow : Window
     /// <summary>ランチャーを出したときの、日本語入力などのオンとオフ。出していないときは <c>null</c>。</summary>
     private InputMethodState? _previousImeState;
 
-    /// <param name="apps">出すたびに、探し直しを始める。</param>
+    /// <param name="plugins">出すたびに、出す直前だと伝える。</param>
     /// <param name="clipboard">確定したものの内容を書く。</param>
     /// <param name="onFinish">
     /// 確定したものに、ウインドウを閉じた後に行うことがあるときに、閉じてから呼ばれる。
     /// 2 つ目の引数は、ランチャーを出す前に使われていたウインドウ。無いときは 0。
     /// </param>
     public LauncherWindow(
-        Launcher launcher, InstalledApps apps, IClipboard clipboard, AppIcons icons,
+        Launcher launcher, PluginRegistry plugins, IClipboard clipboard, AppIcons icons,
         ImageThumbnails<ImageSource> thumbnails, Action<LauncherAction, IntPtr> onFinish)
     {
         _launcher = launcher;
-        _apps = apps;
+        _plugins = plugins;
         _clipboard = clipboard;
         _onFinish = onFinish;
         _list = new LauncherRowList(icons, thumbnails);
@@ -157,8 +157,7 @@ internal sealed class LauncherWindow : Window
             _previousWindow = NativeMethods.GetForegroundWindow();
         }
 
-        // 入れたばかりのアプリは、打ち終える頃には並ぶ。出すのを探し終わるまで待たせない。
-        _apps.Reload();
+        _plugins.LauncherWillOpen();
         _launcher.Open();
         Render(rowsChanged: true);
 

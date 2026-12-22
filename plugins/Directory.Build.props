@@ -1,0 +1,4 @@
+<Project>
+  <!-- Windows のプラグインを、アプリと同じ設定でビルドする。 -->
+  <Import Project="..\apps\windows\Directory.Build.props" />
+</Project>
