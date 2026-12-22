@@ -1,7 +1,7 @@
 namespace Sode.Plugins;
 
 /// <summary>
-/// 識別子からは今の名前を読み取れないアプリの、英語の名前の表。
+/// 識別子からは読み取れない、アプリの英語の名前と呼び名の表。
 /// </summary>
 internal static class KnownAppNames
 {
@@ -13,6 +13,13 @@ internal static class KnownAppNames
         ["Microsoft.ScreenSketch"] = ["Snipping Tool"],
         ["Microsoft.WindowsAlarms"] = ["Clock"],
         ["Microsoft.ZuneMusic"] = ["Media Player"],
+
+        // Windows の「設定」。
+        ["windows.immersivecontrolpanel"] =
+        [
+            "設定", "環境設定", "システム設定", "Settings", "System Settings", "Preferences", "System Preferences",
+            "Prefs",
+        ],
     };
 
     /// <summary>
