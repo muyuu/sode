@@ -104,6 +104,21 @@ public class InstalledAppsTests
     }
 
     [Fact]
+    public async Task ほかの名前を持つアプリでも_同じ一覧なら_知らせない()
+    {
+        var apps = new InstalledApps(
+            () => [new(InstalledApp.StartMenuPrefix + "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App", "ターミナル")]);
+        var notified = 0;
+        apps.Changed += () => notified++;
+
+        await apps.RefreshAsync();
+        await apps.RefreshAsync();
+
+        Assert.NotEmpty(Assert.Single(apps.Apps).OtherNames);
+        Assert.Equal(1, notified);
+    }
+
+    [Fact]
     public async Task 探すのに失敗したら_前の一覧のまま残る()
     {
         var fails = false;

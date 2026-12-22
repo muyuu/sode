@@ -41,7 +41,7 @@ internal static class ShellApps
                 item.GetDisplayName(SIGDN.ParentRelativeParsing, out var id);
                 item.GetDisplayName(SIGDN.NormalDisplay, out var name);
 
-                apps.Add(new InstalledApp($@"shell:AppsFolder\{id}", name, TargetOf(item)));
+                apps.Add(new InstalledApp(InstalledApp.StartMenuPrefix + id, name, TargetOf(item)));
             }
             catch (COMException error)
             {
