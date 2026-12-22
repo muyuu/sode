@@ -12,19 +12,13 @@ $out = Join-Path $root 'apps\windows\publish'
 
 & (Join-Path $PSScriptRoot 'generate-bindings.ps1')
 
-# リポ全体で 1 つの版を、コアのクレートが持っている。
-# cargo pkgid の出力は「…#sode-core@0.1.0」か「…#0.1.0」の形。
-$package = & cargo pkgid --manifest-path (Join-Path $root 'Cargo.toml') --package sode-core
-if ($LASTEXITCODE -ne 0) {
-    throw "cargo pkgid が失敗した（終了コード $LASTEXITCODE）"
-}
-$version = ($package -split '[#@]')[-1]
+$version = & (Join-Path $PSScriptRoot 'version.ps1')
 
 if (Test-Path $out) {
     Remove-Item -Recurse -Force $out
 }
 
-& dotnet publish $project --configuration Release --runtime win-x64 --self-contained true --output $out "-p:Version=$version"
+& dotnet publish $project --configuration Release --runtime win-x64 --self-contained true --output $out "-p:Version=$($version.Version)" "-p:InformationalVersion=$($version.Display)"
 
 if ($LASTEXITCODE -ne 0) {
     throw "dotnet publish が失敗した（終了コード $LASTEXITCODE）"

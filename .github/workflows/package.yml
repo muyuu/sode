@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+env:
+  # タグからのビルドだけを、配布版にする。ほかは、設定に「ローカル」とコミットが出る。
+  SODE_RELEASE: ${{ github.ref_type == 'tag' && '1' || '' }}
+
 jobs:
   version:
     runs-on: ubuntu-latest
@@ -77,6 +81,14 @@ jobs:
           test "$(lipo -archs "$app/Contents/MacOS/Sode")" = arm64
           test -s "$app/Contents/Resources/THIRD-PARTY-NOTICES.md"
 
+          version=$(plutil -extract SodeDisplayVersion raw "$app/Contents/Info.plist")
+          echo "版 $version"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            test "v$version" = "$GITHUB_REF_NAME"
+          else
+            [[ "$version" == *（ローカル\ *）* ]]
+          fi
+
           "$app/Contents/MacOS/Sode" &
           sleep 10
           kill -0 $!
@@ -125,6 +137,10 @@ jobs:
 
           $exe = $files[0]
           "{0}: {1:N0} MB、版 {2}" -f $exe.Name, ($exe.Length / 1MB), $exe.VersionInfo.ProductVersion
+          $expected = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME.Substring(1) } else { '*（ローカル *）' }
+          if ($exe.VersionInfo.ProductVersion -notlike $expected) {
+            throw "設定に出る版が $($exe.VersionInfo.ProductVersion) になっている"
+          }
 
           $process = Start-Process $exe -PassThru
           Start-Sleep 20

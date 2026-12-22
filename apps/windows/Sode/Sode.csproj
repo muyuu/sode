@@ -13,6 +13,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>sode.ico</ApplicationIcon>
+
+    <!-- InformationalVersion は設定に出す。既定では、後ろにコミットの長いハッシュが付く。 -->
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>
 
   <!-- dotnet publish でだけ効く。WPF とコアの DLL も含めないと、実行ファイルの隣に DLL が残る。 -->

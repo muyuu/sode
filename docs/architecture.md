@@ -721,6 +721,10 @@ sode は、OS に依存しないコアと、OS ごとのアプリで構成する
 
 - リポ全体で 1 つ。コアと両方のアプリは、同じコミットからビルドする。
 - 版は `core/Cargo.toml` に書く。タグは、その版に `v` を付けたもの。OS ごとには分けない。
+- 動いている sode の版を、設定のウインドウの右下に、どの項目でも出す。選んでコピーできる。
+  - 配布版は版だけ（`0.4.0`）、ローカルのビルドは、コミットのハッシュと、コミットしていない変更があるかも出す（`0.4.0（ローカル a1b2c3d + 変更あり）`）。
+  - 文字列はビルドのときに作り、macOS は `Info.plist` の `SodeDisplayVersion`、Windows は `InformationalVersion` に入れる。作るのは `apps/macos/display-version.sh` と `apps/windows/version.ps1`。
+  - 配布版にするのは、環境変数 `SODE_RELEASE` が 1 のとき。タグからの `package.yml` だけが渡す。
 
 ## 配布
 

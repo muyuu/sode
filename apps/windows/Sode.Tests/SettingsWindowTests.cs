@@ -26,7 +26,7 @@ public class SettingsWindowTests
 
     private static SettingsWindow Open(string directory, params IPlugin[] plugins) => new(
         new HotKeySetting(new SettingsStore(Path.Combine(directory, "settings.json")), _ => null),
-        new StartupSetting(new FakeStartupRegistration(), @"C:\Sode.exe"), plugins);
+        new StartupSetting(new FakeStartupRegistration(), @"C:\Sode.exe"), plugins, "1.2.3（ローカル a1b2c3d）");
 
     private static string[] Panes(SettingsWindow window) =>
     [
@@ -74,6 +74,32 @@ public class SettingsWindowTests
             Assert.Equal(
                 new[] { "一般" },
                 StaThread.Run(() => Panes(Open(directory.FullName, new FakePlugin("設定なし", null)))));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void 版は_どの項目を選んでも_コピーできる文字で出る()
+    {
+        var directory = Directory.CreateTempSubdirectory("sode-");
+        try
+        {
+            StaThread.Run(() =>
+            {
+                var window = Open(directory.FullName, new FakePlugin("一つ目", new TextBlock()));
+                var version = Descendants(window).OfType<TextBox>()
+                    .Single(text => text.Text == "1.2.3（ローカル a1b2c3d）");
+                Assert.True(version.IsReadOnly);
+                Assert.True(IsShown(version));
+
+                ShowPane(window, "一つ目");
+                Assert.True(IsShown(version));
+
+                return true;
+            });
         }
         finally
         {

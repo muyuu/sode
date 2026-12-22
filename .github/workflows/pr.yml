@@ -58,7 +58,7 @@ jobs:
           changed core '.'
           changed macos "$shared|^apps/macos/|^plugins/[^/]+/macos/|^\.github/workflows/macos\.yml$"
           changed windows "$shared|^apps/windows/|^plugins/[^/]+/windows/|^plugins/Directory\.Build\.props$|^global\.json$|^\.github/workflows/windows\.yml$"
-          changed package '^\.cargo/|^Cargo\.lock$|^about\.(toml|hbs)$|^\.github/workflows/(package|release)\.yml$|^apps/macos/build-app\.sh$|^apps/windows/(publish\.ps1|Directory\.Build\.props|Sode/Sode\.csproj)$'
+          changed package '^\.cargo/|^Cargo\.lock$|^about\.(toml|hbs)$|^\.github/workflows/(package|release)\.yml$|^apps/macos/(build-app|display-version)\.sh$|^apps/windows/((publish|version)\.ps1|Directory\.Build\.props|Sode/Sode\.csproj)$'
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}

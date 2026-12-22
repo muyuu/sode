@@ -18,7 +18,9 @@ internal sealed class SettingsWindow : ResidentWindow
     private readonly Dictionary<ListBoxItem, UIElement> _panes = [];
 
     /// <param name="plugins">始めてあるプラグイン。設定のあるものだけを、この順に並べる。</param>
-    public SettingsWindow(HotKeySetting hotKey, StartupSetting startup, IReadOnlyList<IPlugin> plugins)
+    /// <param name="version">どの項目でも右下に出す、動いている sode の版。</param>
+    public SettingsWindow(
+        HotKeySetting hotKey, StartupSetting startup, IReadOnlyList<IPlugin> plugins, string version)
     {
         Title = "sode の設定";
         Width = 780;
@@ -59,12 +61,46 @@ internal sealed class SettingsWindow : ResidentWindow
         var layout = new Grid();
         layout.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         layout.ColumnDefinitions.Add(new ColumnDefinition());
+        layout.RowDefinitions.Add(new RowDefinition());
+        layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+        var versionText = MakeVersionText(version);
         Grid.SetColumn(_paneList, 0);
+        Grid.SetRowSpan(_paneList, 2);
         Grid.SetColumn(detail, 1);
+        Grid.SetColumn(versionText, 1);
+        Grid.SetRow(versionText, 1);
         layout.Children.Add(_paneList);
         layout.Children.Add(detail);
+        layout.Children.Add(versionText);
 
         Content = layout;
+    }
+
+    /// <summary>
+    /// 目立たない文字で出す版。不具合の報告に貼れるよう、選んでコピーできる。
+    /// </summary>
+    private static TextBox MakeVersionText(string version)
+    {
+        var text = new TextBox
+        {
+            Text = version,
+            IsReadOnly = true,
+            IsTabStop = false,
+            FontSize = 12,
+            MinHeight = 0,
+            Padding = new Thickness(0),
+            Margin = new Thickness(28, 6, 20, 10),
+            HorizontalAlignment = HorizontalAlignment.Right,
+            // テーマの入力欄の枠と下線を出さず、文字だけにする。PART_ContentHost は、TextBox が中身を置く決まりの名前。
+            Template = new ControlTemplate(typeof(TextBox))
+            {
+                VisualTree = new FrameworkElementFactory(typeof(ScrollViewer), "PART_ContentHost"),
+            },
+        };
+        text.SetResourceReference(ForegroundProperty, ThemeBrush.QuietText);
+
+        return text;
     }
 
     private void AddHeading(string title) => _paneList.Items.Add(new ListBoxItem
