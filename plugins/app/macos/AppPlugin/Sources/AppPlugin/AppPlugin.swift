@@ -44,6 +44,13 @@ public final class AppPlugin: Plugin {
 
     /// アプリを起動する。起動済みなら前面に出す。
     public func run(_ item: PluginItem) async throws {
+        // 無いものを渡すと、返ってくるエラーとは別に、macOS も「開けません」のアラートを出す。
+        guard FileManager.default.fileExists(atPath: item.id) else {
+            throw PluginFailure(
+                message: "「\(item.name)」を開けませんでした",
+                reason: "\(item.id)\n\nアプリが見つかりません。移動したか、削除されています。")
+        }
+
         try await withCheckedThrowingContinuation {
             (continuation: CheckedContinuation<Void, any Error>) in
             NSWorkspace.shared.openApplication(
