@@ -10,4 +10,8 @@
     <ProjectReference Include="..\Sode.Core\Sode.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="Sode.Kit.Tests" />
+  </ItemGroup>
+
 </Project>
