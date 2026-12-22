@@ -1,13 +1,16 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- 画面の状態と、OS 連携のうち判断を含むもの。OS の API と UI のフレームワークは参照しない。 -->
+  <!-- 画面の状態と、OS 連携のうち判断を含むもの。OS の API と UI のフレームワークは使わない。 -->
 
   <PropertyGroup>
+    <!-- プラグイン用の口が、WPF の型を含む。 -->
+    <TargetFramework>net10.0-windows</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Sode.Core\Sode.Core.csproj" />
+    <ProjectReference Include="..\Sode.Plugin\Sode.Plugin.csproj" />
   </ItemGroup>
 
   <ItemGroup>

@@ -56,7 +56,11 @@ public class LauncherWindowTests
                 runInBackground: (make, finish) => _loading.Enqueue(() => finish(make())));
             _launcher = new Launcher(History, null, null);
             _window = new LauncherWindow(
-                _launcher, new InstalledApps(() => []), new NoClipboard(), new AppIcons(), thumbnails,
+                _launcher,
+                new PluginRegistry(
+                    [], _launcher,
+                    new PluginPreferences(new SettingsStore(Path.Combine(_store.Directory, "settings.json")))),
+                new NoClipboard(), new AppIcons(), thumbnails,
                 (_, _) => { });
 
             _window.ShowLauncher();

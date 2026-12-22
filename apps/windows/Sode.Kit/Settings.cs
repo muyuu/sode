@@ -1,31 +1,53 @@
 using System.Diagnostics;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.Unicode;
 
 namespace Sode.Kit;
-
-/// <summary>
-/// アプリを探すフォルダ。
-/// </summary>
-/// <param name="Path">フォルダのフル パス。</param>
-/// <param name="IncludesSubfolders">下の階層も探すか。</param>
-public sealed record AppFolder(string Path, bool IncludesSubfolders);
 
 /// <summary>
 /// ユーザーが変えられる設定。
 /// </summary>
 public sealed record Settings
 {
-    public IReadOnlyList<AppFolder> AppFolders { get; init; } = [];
-
-    /// <summary>
-    /// ランチャーから開くフォルダのフル パス。登録した順。保存していないときは <c>null</c>。
-    /// </summary>
-    public IReadOnlyList<string>? OpenFolders { get; init; }
-
     /// <summary>ランチャーを出すホットキー。</summary>
     public HotKey HotKey { get; init; } = HotKey.Standard;
+
+    /// <summary>
+    /// プラグインの設定。プラグインの id ごとの、キーと値。今は使っていないプラグインのものも入っている。
+    /// </summary>
+    public IReadOnlyDictionary<string, IReadOnlyDictionary<string, JsonElement>> Plugins { get; init; } =
+        new Dictionary<string, IReadOnlyDictionary<string, JsonElement>>();
+
+    /// <summary>
+    /// 保存先にあった、この版では使わない値。保存するときに、そのまま書き戻す。
+    /// </summary>
+    public IReadOnlyDictionary<string, JsonElement> Unknown { get; init; } = new Dictionary<string, JsonElement>();
+
+    /// <summary>
+    /// <paramref name="pluginId"/> のプラグインの、<paramref name="key"/> の値。無いときは <c>null</c>。
+    /// </summary>
+    internal JsonElement? PluginValue(string pluginId, string key) =>
+        Plugins.TryGetValue(pluginId, out var values) && values.TryGetValue(key, out var value) ? value : null;
+
+    /// <summary>
+    /// <paramref name="pluginId"/> のプラグインの、<paramref name="key"/> の値だけを変えたもの。
+    /// </summary>
+    internal Settings WithPluginValue(string pluginId, string key, JsonElement value)
+    {
+        var values = Plugins.TryGetValue(pluginId, out var current)
+            ? new Dictionary<string, JsonElement>(current)
+            : [];
+        values[key] = value;
+
+        var plugins = new Dictionary<string, IReadOnlyDictionary<string, JsonElement>>(Plugins)
+        {
+            [pluginId] = values,
+        };
+
+        return this with { Plugins = plugins };
+    }
 }
 
 /// <summary>
@@ -38,7 +60,7 @@ public sealed record Settings
 /// </remarks>
 public sealed class SettingsStore
 {
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
         WriteIndented = true,
 
@@ -92,16 +114,9 @@ public sealed class SettingsStore
 
             return new Settings
             {
-                AppFolders =
-                [
-                    .. (Parse<List<StoredAppFolder?>>(stored?.AppFolders) ?? [])
-                        .Where(folder => !string.IsNullOrWhiteSpace(folder?.Path))
-                        .Select(folder => new AppFolder(folder!.Path!, folder.IncludesSubfolders)),
-                ],
-                OpenFolders = Parse<List<string?>>(stored?.OpenFolders) is { } openFolders
-                    ? [.. openFolders.Where(path => !string.IsNullOrWhiteSpace(path)).Select(path => path!)]
-                    : null,
                 HotKey = HotKeyOf(Parse<StoredHotKey>(stored?.HotKey)),
+                Plugins = PluginsOf(stored?.Plugins),
+                Unknown = stored?.Unknown ?? [],
             };
         }
         catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
@@ -131,6 +146,20 @@ public sealed class SettingsStore
         return hotKey.Problem is null ? hotKey : HotKey.Standard;
     }
 
+    private static Dictionary<string, IReadOnlyDictionary<string, JsonElement>> PluginsOf(JsonElement? stored)
+    {
+        var plugins = new Dictionary<string, IReadOnlyDictionary<string, JsonElement>>();
+        foreach (var (id, values) in Parse<Dictionary<string, JsonElement>>(stored) ?? [])
+        {
+            if (Parse<Dictionary<string, JsonElement>>(values) is { } parsed)
+            {
+                plugins[id] = parsed;
+            }
+        }
+
+        return plugins;
+    }
+
     private static T? Parse<T>(JsonElement? value)
         where T : class
     {
@@ -147,11 +176,6 @@ public sealed class SettingsStore
 
     private void Write(Settings settings)
     {
-        var folders = settings.AppFolders.Select(folder => new StoredAppFolder
-        {
-            Path = folder.Path,
-            IncludesSubfolders = folder.IncludesSubfolders,
-        });
         var hotKey = new StoredHotKey
         {
             Modifiers = (int)settings.HotKey.Modifiers,
@@ -159,11 +183,9 @@ public sealed class SettingsStore
         };
         var stored = new StoredSettings
         {
-            AppFolders = JsonSerializer.SerializeToElement(folders.ToList(), Json),
-            OpenFolders = settings.OpenFolders is { } openFolders
-                ? JsonSerializer.SerializeToElement(openFolders, Json)
-                : null,
             HotKey = JsonSerializer.SerializeToElement(hotKey, Json),
+            Plugins = JsonSerializer.SerializeToElement(settings.Plugins, Json),
+            Unknown = new Dictionary<string, JsonElement>(settings.Unknown),
         };
 
         if (Path.GetDirectoryName(_path) is { Length: > 0 } directory)
@@ -181,18 +203,12 @@ public sealed class SettingsStore
     // 1 つの値の型が違うだけで全部を失わないよう、値ごとに読み取る。
     private sealed class StoredSettings
     {
-        public JsonElement? AppFolders { get; set; }
-
-        public JsonElement? OpenFolders { get; set; }
-
         public JsonElement? HotKey { get; set; }
-    }
 
-    private sealed class StoredAppFolder
-    {
-        public string? Path { get; set; }
+        public JsonElement? Plugins { get; set; }
 
-        public bool IncludesSubfolders { get; set; }
+        [JsonExtensionData]
+        public Dictionary<string, JsonElement>? Unknown { get; set; }
     }
 
     private sealed class StoredHotKey
