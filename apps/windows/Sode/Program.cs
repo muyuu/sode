@@ -58,7 +58,7 @@ internal static class Program
 
     private static void Run(SingleInstance instance, History history)
     {
-        // ウインドウを閉じても終わらない。終わるのは、メニューの「sode を終了」。
+        // ウインドウを閉じても終わらない。終わるのは、メニューかランチャーの「sode を終了」。
         var application = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
 
         // ライトとダーク、アクセントカラーを OS に合わせ、設定を変えたときにも追いつかせる。
@@ -104,7 +104,10 @@ internal static class Program
 
         using var launcher = new Launcher(history, snippets, appUsage);
         var plugins = new PluginRegistry(
-            [new AppPlugin(), new FolderPlugin(), new SystemPlugin(), new SystemSettingsPlugin()],
+            [
+                new AppPlugin(), new FolderPlugin(), new SystemPlugin(), new SystemSettingsPlugin(),
+                new QuitPlugin(Quit),
+            ],
             launcher, new PluginPreferences(settings));
         plugins.Start();
 
