@@ -57,7 +57,7 @@ final class SettingsViewController: NSSplitViewController {
         addSplitViewItem(sidebar)
         addSplitViewItem(NSSplitViewItem(viewController: makeDetail()))
 
-        let saved = defaults.string(forKey: Self.selectedPaneKey)
+        let saved = defaults.string(forKey: Self.selectedPaneKey) ?? generalPane.id
         select(rows.firstIndex { $0.pane?.id == saved } ?? 0)
     }
 
