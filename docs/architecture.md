@@ -375,7 +375,7 @@ sode は、OS に依存しないコアと、OS ごとのアプリで構成する
 
 #### 最初の状態
 
-- アプリ・フォルダ・OS の操作は、プラグインの候補として並ぶ。
+- アプリ・フォルダ・OS の操作・OS の設定の項目は、プラグインの候補として並ぶ。
 - 式の結果の行には、式と結果を並べる。丸めた結果は、`=` の代わりに `≈` を付ける。
 
 #### プラグイン（Windows）
@@ -396,6 +396,7 @@ sode は、OS に依存しないコアと、OS ごとのアプリで構成する
 | `app` | `plugins/app/windows/AppPlugin` | この PC に入っているアプリ |
 | `folder` | `plugins/folder/windows/FolderPlugin` | 登録したフォルダ |
 | `system` | `plugins/system/windows/SystemPlugin` | OS の操作 |
+| `system-settings` | `plugins/system-settings/windows/SystemSettingsPlugin` | Windows の「設定」の項目 |
 
 #### アプリの一覧
 
@@ -424,7 +425,7 @@ sode は、OS に依存しないコアと、OS ごとのアプリで構成する
   - ストアから入れたアプリの AppUserModelID では、発行元の ID を除き、`!` の後ろのアプリごとの名前も使う。
   - 大文字の境目で語に区切った形と、つなげた形の両方を使う。`Microsoft.WindowsTerminal_8wekyb3d8bbwe!App` は `Windows Terminal` と `WindowsTerminal` になる。
   - GUID、16 進の ID、URL などは使わない。ランダムな文字列は、関係の無い短い入力に一致する。
-- 識別子が今の英語の名前と違うアプリ（Snipping Tool など）は、`AppPlugin` の `KnownAppNames` の表に名前を書く。表の名前は、読み取った名前に足す。
+- 識別子が今の英語の名前と違うアプリ（Snipping Tool など）と、ほかの呼び名でも探すアプリ（「設定」）は、`AppPlugin` の `KnownAppNames` の表に名前を書く。表の名前は、読み取った名前に足す。
 
 #### 開くフォルダ
 
@@ -449,6 +450,13 @@ sode は、OS に依存しないコアと、OS ごとのアプリで構成する
   - シャットダウンは、スタート メニューと同じく、高速スタートアップが有効なら次の起動を速くする形（`EWX_HYBRID_SHUTDOWN`）で終わる。
 - ロックは `LockWorkStation` で頼む。
 - ミュートの切り替えは、キーボードのミュートのキー（`VK_VOLUME_MUTE`）と同じ入力を `SendInput` で送る。今の出力デバイスで切り替わり、Windows が音量の表示を出す。音量は変えない。
+
+#### OS の設定の項目（Windows）
+
+- 項目は `SystemSettingsPlugin` の `SystemSettingsPane` が、固定の表で持つ。識別子は、`ms-settings:` に続ける名前。見せる名前は日本語で、ほかの名前に英語の名前を入れる。空白の入るカタカナの名前には、空白の無い形も入れる。
+- 項目の名前に「設定」や「settings」は入れない。設定アプリを探したときに、すべての項目が並ぶため。このため「個人用設定」は並べず、その中の背景・色・テーマなどを並べる。設定アプリそのものは、アプリの一覧に並ぶ。
+- 一覧では、歯車の絵と名前に、アプリと見分けるための「設定」を添える。
+- `ms-settings:<識別子>` をシェルに開かせる。開けないときは、理由を表示する。Wi-Fi やタッチパッドのように、機器が無い PC には無い項目も並べる。
 
 #### 履歴の一覧
 
