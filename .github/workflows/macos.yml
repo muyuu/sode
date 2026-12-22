@@ -25,6 +25,21 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # 使い回せるのは依存のビルドだけ。リポのクレートは、取り出したソースの時刻が新しいので、毎回ビルドし直される。
+      # 同梱の SQLite は、対応する最低の macOS を変えたらビルドし直す。その版は generate-bindings.sh に書いてある。
+      - id: cargo
+        run: echo "prefix=cargo-$RUNNER_OS-$RUNNER_ARCH-$(rustc --version | tr -d '()' | tr ' ' '-')-$SCRIPT" >> "$GITHUB_OUTPUT"
+        env:
+          SCRIPT: ${{ hashFiles('apps/macos/generate-bindings.sh') }}
+
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            target/release
+          key: ${{ steps.cargo.outputs.prefix }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: ${{ steps.cargo.outputs.prefix }}-
+
       - run: apps/macos/generate-bindings.sh
 
       - run: swift test --package-path apps/macos/SodeCore

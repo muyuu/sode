@@ -5,6 +5,7 @@ import SodeCore
 import SodeKit
 import SodePlugin
 import SystemPlugin
+import SystemSettingsPlugin
 import os
 
 @MainActor
@@ -49,7 +50,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             history: history, snippets: openSnippets(), appUsage: openAppUsage())
         let plugins = PluginRegistry(
             plugins: [
-                AppPlugin(), FolderPlugin(), SystemPlugin(),
+                AppPlugin(), FolderPlugin(), SystemPlugin(), SystemSettingsPlugin(),
                 QuitPlugin { NSApp.terminate(nil) },
             ],
             launcher: launcher,

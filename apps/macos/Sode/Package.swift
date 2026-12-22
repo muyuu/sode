@@ -12,12 +12,14 @@ let package = Package(
         .package(path: "../../../plugins/app/macos/AppPlugin"),
         .package(path: "../../../plugins/folder/macos/FolderPlugin"),
         .package(path: "../../../plugins/system/macos/SystemPlugin"),
+        .package(path: "../../../plugins/system-settings/macos/SystemSettingsPlugin"),
     ],
     targets: [
         .executableTarget(
             name: "Sode",
             dependencies: [
                 "SodeKit", "SodeCore", "SodePlugin", "AppPlugin", "FolderPlugin", "SystemPlugin",
+                "SystemSettingsPlugin",
             ]),
         .target(name: "SodeKit", dependencies: ["SodeCore", "SodePlugin"]),
         .testTarget(name: "SodeKitTests", dependencies: ["SodeKit", "SodeCore", "SodePlugin"]),

@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using Sode.Kit;
+using Sode.Plugin;
 
 namespace Sode;
 
@@ -14,10 +15,10 @@ namespace Sode;
 internal sealed class SettingsWindow : ResidentWindow
 {
     private readonly ListBox _paneList = new();
-    private readonly List<UIElement> _panes = [];
+    private readonly Dictionary<ListBoxItem, UIElement> _panes = [];
 
-    public SettingsWindow(
-        HotKeySetting hotKey, AppFolderSetting appFolders, OpenFolderSetting openFolders, StartupSetting startup)
+    /// <param name="plugins">始めてあるプラグイン。設定のあるものだけを、この順に並べる。</param>
+    public SettingsWindow(HotKeySetting hotKey, StartupSetting startup, IReadOnlyList<IPlugin> plugins)
     {
         Title = "sode の設定";
         Width = 780;
@@ -33,8 +34,19 @@ internal sealed class SettingsWindow : ResidentWindow
 
         var detail = new Grid();
         AddPane(detail, "一般", new HotKeySection(hotKey) { Margin = new Thickness(0, 0, 0, 28) }, startupSection);
-        AddPane(detail, "アプリ", new AppFolderSection(appFolders));
-        AddPane(detail, "フォルダ", new OpenFolderSection(openFolders));
+
+        var pluginViews = plugins
+            .Select(plugin => (plugin.Title, View: plugin.MakeSettingsView()))
+            .Where(plugin => plugin.View is not null)
+            .ToList();
+        if (pluginViews.Count > 0)
+        {
+            AddHeading("プラグイン");
+        }
+        foreach (var (title, view) in pluginViews)
+        {
+            AddPane(detail, title, view!);
+        }
 
         _paneList.Width = 200;
         _paneList.Margin = new Thickness(12, 12, 0, 12);
@@ -55,9 +67,19 @@ internal sealed class SettingsWindow : ResidentWindow
         Content = layout;
     }
 
+    private void AddHeading(string title) => _paneList.Items.Add(new ListBoxItem
+    {
+        Content = title,
+        FontSize = 12,
+        Padding = new Thickness(12, 16, 12, 4),
+        // 選べず、上下のキーでも飛ばされる。
+        IsEnabled = false,
+    });
+
     private void AddPane(Grid detail, string title, params UIElement[] sections)
     {
-        _paneList.Items.Add(new ListBoxItem { Content = title, Padding = new Thickness(12, 8, 12, 8) });
+        var item = new ListBoxItem { Content = title, Padding = new Thickness(12, 8, 12, 8) };
+        _paneList.Items.Add(item);
 
         var column = new StackPanel { Margin = new Thickness(28, 20, 28, 28) };
         column.Children.Add(new TextBlock
@@ -80,7 +102,7 @@ internal sealed class SettingsWindow : ResidentWindow
             Visibility = Visibility.Collapsed,
         };
         detail.Children.Add(pane);
-        _panes.Add(pane);
+        _panes.Add(item, pane);
     }
 
     private void PaneSelected(SelectionChangedEventArgs e)
@@ -92,9 +114,9 @@ internal sealed class SettingsWindow : ResidentWindow
             return;
         }
 
-        for (var index = 0; index < _panes.Count; index++)
+        foreach (var (item, pane) in _panes)
         {
-            _panes[index].Visibility = index == _paneList.SelectedIndex ? Visibility.Visible : Visibility.Collapsed;
+            pane.Visibility = item == _paneList.SelectedItem ? Visibility.Visible : Visibility.Collapsed;
         }
     }
 }
