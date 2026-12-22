@@ -78,7 +78,8 @@ powershell -ExecutionPolicy Bypass -File apps\windows\publish.ps1
 ## リリース
 
 1. `core/Cargo.toml` の `version` を上げ、`Cargo.lock` と合わせて main に入れる。
-2. main のそのコミットに、同じ版のタグを付けて push する。
+2. Apple シリコンの Mac で、main のそのコミットを `mise run dev` で起動し、ランチャーが出ることを確かめる。CI が macOS 版の起動を確かめるのは、公開した後になる。
+3. main のそのコミットに、同じ版のタグを付けて push する。
 
    ```bash
    git tag -a v0.1.0 -m v0.1.0
@@ -88,6 +89,7 @@ powershell -ExecutionPolicy Bypass -File apps\windows\publish.ps1
    git push origin v0.1.0
    ```
 
-3. CI が両方の OS のアプリとライセンス表記を作り、同じ名前の Release を公開する。タグとコアの版が違うときと、片方でもビルドに失敗したときは、Release はできない。
+4. CI が両方の OS のアプリとライセンス表記を作り、同じ名前の Release を公開する。タグとコアの版が違うときと、片方でもビルドに失敗したときは、Release はできない。
+5. 公開した後の `launch-macos` が通ったことを確かめる。Apple シリコンのマシンが割り当てられずに止まったときは、そのジョブだけを流し直す。
 
 タグを付ける前に確かめるには、GitHub の Actions の「Package」を手動で実行する。配布するファイルが、実行結果の Artifacts に入る。

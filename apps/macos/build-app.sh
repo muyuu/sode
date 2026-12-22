@@ -3,6 +3,8 @@
 # 先に generate-bindings.sh でバインディングを生成しておく。
 #
 # 環境変数
+#   SODE_ARCH                 アプリをビルドする CPU（arm64 か x86_64）。無ければ、ビルドする Mac と同じ。
+#                             generate-bindings.sh と同じものを渡す。
 #   SODE_CODESIGN_IDENTITY    署名に使う、キーチェーンの証明書の名前。
 #                             同じ証明書で署名した版どうしは、アクセシビリティの許可を引き継ぐ。
 #   SODE_THIRD_PARTY_NOTICES  アプリに入れる、含むソフトウェアのライセンス表記のファイル。
@@ -15,8 +17,12 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 package="$root/apps/macos/Sode"
 app="$root/apps/macos/build/Sode.app"
 
-swift build --package-path "$package" --configuration release --product Sode
-bin=$(swift build --package-path "$package" --configuration release --show-bin-path)
+build() {
+  swift build --package-path "$package" --configuration release ${SODE_ARCH:+--arch "$SODE_ARCH"} "$@"
+}
+
+build --product Sode
+bin=$(build --show-bin-path)
 
 # リポ全体で 1 つの版を、コアのクレートが持っている。
 # cargo pkgid の出力は「…#sode-core@0.1.0」か「…#0.1.0」の形。
