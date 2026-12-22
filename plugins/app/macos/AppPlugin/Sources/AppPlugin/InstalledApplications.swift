@@ -220,9 +220,13 @@ final class InstalledApplications {
             .flatMap { try? PropertyListSerialization.propertyList(from: $0, format: nil) }
             as? [String: Any]
 
+        let bundleNames = [info?["CFBundleDisplayName"], info?["CFBundleName"]]
+            .compactMap { $0 as? String }
+        let knownNames = (info?["CFBundleIdentifier"] as? String)
+            .map(KnownApplicationNames.of(bundleIdentifier:))
+
         var otherNames: [String] = []
-        let candidates = [fileName, info?["CFBundleDisplayName"], info?["CFBundleName"]]
-        for case let candidate as String in candidates
+        for candidate in [fileName] + bundleNames + (knownNames ?? [])
         where !candidate.isEmpty && candidate != name && !otherNames.contains(candidate) {
             otherNames.append(candidate)
         }

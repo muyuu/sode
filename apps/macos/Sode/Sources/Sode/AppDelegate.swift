@@ -5,6 +5,7 @@ import SodeCore
 import SodeKit
 import SodePlugin
 import SystemPlugin
+import SystemSettingsPlugin
 import os
 
 @MainActor
@@ -48,7 +49,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let launcher = Launcher(
             history: history, snippets: openSnippets(), appUsage: openAppUsage())
         let plugins = PluginRegistry(
-            plugins: [AppPlugin(), FolderPlugin(), SystemPlugin()], launcher: launcher,
+            plugins: [AppPlugin(), FolderPlugin(), SystemPlugin(), SystemSettingsPlugin()],
+            launcher: launcher,
             preferences: PluginPreferences(storage: UserDefaults.standard))
         plugins.start()
 
