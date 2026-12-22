@@ -65,16 +65,16 @@ private func wait(until condition: () -> Bool) async throws {
 }
 
 @MainActor
-@Test func 無いアプリを実行すると_理由を返す() async throws {
+@Test func 無いアプリを実行すると_場所と理由を返す() async {
     let plugin = AppPlugin(standardDirectories: [])
     plugin.start(FakeHost())
     let path = "/sode-tests-\(UUID().uuidString)/Nothing.app"
 
-    do {
+    await #expect(
+        throws: PluginFailure(
+            message: "「Nothing」を開けませんでした",
+            reason: "\(path)\n\nアプリが見つかりません。移動したか、削除されています。")
+    ) {
         try await plugin.run(PluginItem(id: path, name: "Nothing", icon: .file(path: path)))
-        Issue.record("失敗しなかった")
-    } catch let failure as PluginFailure {
-        #expect(failure.message == "「Nothing」を開けませんでした")
-        #expect(!failure.reason.isEmpty)
     }
 }
