@@ -23,5 +23,6 @@ let package = Package(
             ]),
         .target(name: "SodeKit", dependencies: ["SodeCore", "SodePlugin"]),
         .testTarget(name: "SodeKitTests", dependencies: ["SodeKit", "SodeCore", "SodePlugin"]),
+        .testTarget(name: "SodeTests", dependencies: ["Sode", "SodePlugin"]),
     ]
 )
