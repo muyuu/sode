@@ -48,7 +48,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let launcher = Launcher(
             history: history, snippets: openSnippets(), appUsage: openAppUsage())
         let plugins = PluginRegistry(
-            plugins: [AppPlugin(), FolderPlugin(), SystemPlugin()], launcher: launcher,
+            plugins: [
+                AppPlugin(), FolderPlugin(), SystemPlugin(),
+                QuitPlugin { NSApp.terminate(nil) },
+            ],
+            launcher: launcher,
             preferences: PluginPreferences(storage: UserDefaults.standard))
         plugins.start()
 
