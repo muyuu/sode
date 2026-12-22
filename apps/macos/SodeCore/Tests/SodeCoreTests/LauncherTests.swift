@@ -21,40 +21,11 @@ import Testing
     #expect(history.entries().map(\.text) == ["a", "b"])
 }
 
-@Test func ランチャーは_渡したアプリと_OS_の操作を名前で絞る() throws {
+@Test func ランチャーは_プラグインの候補を並べ_確定するとそのプラグインに実行させることになる() throws {
     let store = try TemporaryStore()
     let launcher = Launcher(
         history: try History.open(path: store.path), snippets: nil,
         appUsage: try AppUsage.open(path: store.appUsagePath))
-    let sleepCycle = LauncherApplication(
-        id: "/Applications/Sleep Cycle.app", name: "Sleep Cycle", otherNames: [])
-
-    launcher.setApplications(applications: [sleepCycle])
-    launcher.setQuery(query: "sleep")
-
-    let state = launcher.state()
-    #expect(state.rows == [.application(application: sleepCycle), .command(command: .sleep)])
-    #expect(state.selectedIndex == 0)
-    #expect(launcher.confirm() == .finished(action: .openApplication(application: sleepCycle)))
-}
-
-@Test func ランチャーは_渡したフォルダを並べ_確定するとそのフォルダを開くことになる() throws {
-    let store = try TemporaryStore()
-    let launcher = Launcher(
-        history: try History.open(path: store.path), snippets: nil, appUsage: nil)
-    let downloads = LauncherFolder(path: "/Users/someone/Downloads", name: "ダウンロード")
-
-    launcher.setFolders(folders: [downloads])
-    launcher.setQuery(query: "downl")
-
-    #expect(launcher.state().rows == [.folder(folder: downloads)])
-    #expect(launcher.confirm() == .finished(action: .openFolder(folder: downloads)))
-}
-
-@Test func ランチャーは_プラグインの候補を並べ_確定するとそのプラグインに実行させることになる() throws {
-    let store = try TemporaryStore()
-    let launcher = Launcher(
-        history: try History.open(path: store.path), snippets: nil, appUsage: nil)
     let downloads = LauncherItem(
         id: "/Users/someone/Downloads", name: "ダウンロード", otherNames: ["Downloads"],
         detail: "フォルダ", icon: .folder(path: "/Users/someone/Downloads"))
@@ -62,7 +33,9 @@ import Testing
     launcher.setItems(pluginId: "folder", items: [downloads])
     launcher.setQuery(query: "downl")
 
-    #expect(launcher.state().rows == [.item(pluginId: "folder", item: downloads)])
+    let state = launcher.state()
+    #expect(state.rows == [.item(pluginId: "folder", item: downloads)])
+    #expect(state.selectedIndex == 0)
     #expect(launcher.confirm() == .finished(action: .run(pluginId: "folder", item: downloads)))
 }
 

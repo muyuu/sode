@@ -454,10 +454,6 @@ extension LauncherPanelController: NSTableViewDataSource, NSTableViewDelegate {
             cell.show(item)
             return cell
 
-        // アプリ・フォルダ・OS の操作はプラグインの候補として渡すので、並ばない。
-        case .application, .folder, .command:
-            return nil
-
         case .historyEntry(let entry):
             switch entry.content {
             case .text(let text):

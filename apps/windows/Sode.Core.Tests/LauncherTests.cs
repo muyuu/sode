@@ -26,52 +26,12 @@ public class LauncherTests
     }
 
     [Fact]
-    public void ランチャーは_渡したアプリと_OS_の操作を名前で絞る()
+    public void ランチャーは_プラグインの候補を並べ_確定するとそのプラグインに実行させることになる()
     {
         using var store = new TemporaryStore();
         using var history = History.Open(store.Path);
         using var appUsage = AppUsage.Open(store.AppUsagePath);
         using var launcher = new Launcher(history, null, appUsage);
-        var sleepCycle = new LauncherApplication(@"C:\Apps\Sleep Cycle.exe", "Sleep Cycle", []);
-
-        launcher.SetApplications([sleepCycle]);
-        launcher.SetQuery("sleep");
-
-        var state = launcher.State();
-        Assert.Collection(
-            state.Rows,
-            row => Assert.Equal(sleepCycle.Id, Assert.IsType<LauncherRow.Application>(row).ApplicationValue.Id),
-            row => Assert.Equal(SystemCommand.Sleep, Assert.IsType<LauncherRow.Command>(row).CommandValue));
-        Assert.Equal((uint?)0, state.SelectedIndex);
-        var finished = Assert.IsType<LauncherOutcome.Finished>(launcher.Confirm());
-        var open = Assert.IsType<LauncherAction.OpenApplication>(finished.Action);
-        Assert.Equal(sleepCycle.Id, open.Application.Id);
-    }
-
-    [Fact]
-    public void ランチャーは_渡したフォルダを並べ_確定するとそのフォルダを開くことになる()
-    {
-        using var store = new TemporaryStore();
-        using var history = History.Open(store.Path);
-        using var launcher = new Launcher(history, null, null);
-        var downloads = new LauncherFolder(@"C:\Users\someone\Downloads", "ダウンロード");
-
-        launcher.SetFolders([downloads]);
-        launcher.SetQuery("ダウンロ");
-
-        var row = Assert.IsType<LauncherRow.Folder>(Assert.Single(launcher.State().Rows));
-        Assert.Equal(downloads, row.FolderValue);
-        var finished = Assert.IsType<LauncherOutcome.Finished>(launcher.Confirm());
-        var open = Assert.IsType<LauncherAction.OpenFolder>(finished.Action);
-        Assert.Equal(downloads, open.Folder);
-    }
-
-    [Fact]
-    public void ランチャーは_プラグインの候補を並べ_確定するとそのプラグインに実行させることになる()
-    {
-        using var store = new TemporaryStore();
-        using var history = History.Open(store.Path);
-        using var launcher = new Launcher(history, null, null);
         var downloads = new LauncherItem(
             @"C:\Users\someone\Downloads", "ダウンロード", ["Downloads"], "フォルダ",
             new LauncherIcon.Folder(@"C:\Users\someone\Downloads"));
@@ -79,7 +39,9 @@ public class LauncherTests
         launcher.SetItems("folder", [downloads]);
         launcher.SetQuery("downl");
 
-        var row = Assert.IsType<LauncherRow.Item>(Assert.Single(launcher.State().Rows));
+        var state = launcher.State();
+        Assert.Equal((uint?)0, state.SelectedIndex);
+        var row = Assert.IsType<LauncherRow.Item>(Assert.Single(state.Rows));
         Assert.Equal("folder", row.PluginId);
         Assert.Equal(downloads.Id, row.ItemValue.Id);
         Assert.Equal(downloads.Icon, row.ItemValue.Icon);
