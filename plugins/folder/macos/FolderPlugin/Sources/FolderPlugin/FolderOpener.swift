@@ -1,5 +1,4 @@
 import AppKit
-import SodeKit
 
 /// フォルダを、Finder で開く。
 @MainActor

@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-@testable import SodeKit
+@testable import AppPlugin
 
 /// 捨てるときに消える、アプリの置き場所。
 private final class Places {
@@ -211,7 +211,7 @@ private final class HeldScans {
     try places.makeApp("Tools/Editor.app")
     let standard = places.root.appendingPathComponent("Applications")
     let tools = places.root.appendingPathComponent("Tools")
-    let folders = ApplicationFolders(storage: FakePreferenceStorage())
+    let folders = ApplicationFolders(settings: FakeSettings())
     let installed = InstalledApplications { [standard] + folders.folders }
 
     await installed.refresh()
@@ -277,7 +277,7 @@ private final class HeldScans {
     try places.makeApp("Tools/Editor.app")
     let standard = places.root.appendingPathComponent("Applications")
     let tools = places.root.appendingPathComponent("Tools")
-    let folders = ApplicationFolders(storage: FakePreferenceStorage())
+    let folders = ApplicationFolders(settings: FakeSettings())
     let scans = HeldScans()
     scans.hold(standard)
     let installed = InstalledApplications(

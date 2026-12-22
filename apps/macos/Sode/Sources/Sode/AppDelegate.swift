@@ -1,6 +1,10 @@
 import AppKit
+import AppPlugin
+import FolderPlugin
 import SodeCore
 import SodeKit
+import SodePlugin
+import SystemPlugin
 import os
 
 @MainActor
@@ -13,7 +17,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var hotKeySetting: HotKeySetting?
     private var settingsWindow: ResidentWindow?
     private var launcherMenuItem: NSMenuItem?
-    private let systemControl = SystemControl()
 
     private var snippetManagerView: SnippetManagerView?
     private var snippetsWindow: ResidentWindow?
@@ -42,40 +45,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         monitor.start()
         self.monitor = monitor
 
-        let applicationFolders = ApplicationFolders(storage: UserDefaults.standard)
-        let applications = InstalledApplications {
-            InstalledApplications.standardDirectories + applicationFolders.folders
-        }
         let launcher = Launcher(
             history: history, snippets: openSnippets(), appUsage: openAppUsage())
-        applications.onChange = { [weak applications] in
-            guard let applications else { return }
-            launcher.setApplications(
-                applications: applications.applications.map(\.launcherApplication))
-        }
-        // 最初にランチャーを出したときに、もう並べられるようにしておく。
-        applications.reload()
-
-        let openFolders = OpenFolders(
-            storage: UserDefaults.standard,
-            defaults: [URL.downloadsDirectory, URL.desktopDirectory, URL.documentsDirectory])
-        openFolders.onChange = { [weak openFolders] in
-            guard let openFolders else { return }
-            launcher.setFolders(folders: openFolders.launcherFolders)
-        }
-        launcher.setFolders(folders: openFolders.launcherFolders)
+        let plugins = PluginRegistry(
+            plugins: [AppPlugin(), FolderPlugin(), SystemPlugin()], launcher: launcher,
+            preferences: PluginPreferences(storage: UserDefaults.standard))
+        plugins.start()
 
         let launcherPanel = LauncherPanelController(
-            launcher: launcher, applications: applications, history: history,
+            launcher: launcher, plugins: plugins, history: history,
             onFinish: { [weak self] action in
                 switch action {
-                case .openApplication(let application): self?.open(application)
-                case .openFolder(let folder): self?.open(folder)
                 case .pasteClipboard: self?.pasteToFrontmostApp()
                 case .openSnippetManager: self?.showSnippets()
-                case .perform(let command): self?.perform(command)
-                // 候補を渡すプラグインがまだ無いので、来ない。
-                case .run: break
+                case .run(let pluginID, let item): self?.run(item, of: pluginID, in: plugins)
+                // アプリ・フォルダ・OS の操作はプラグインの候補として渡すので、来ない。
+                case .openApplication, .openFolder, .perform: break
                 }
             },
             onOpenSettings: { [weak self] in self?.showSettings() })
@@ -97,23 +82,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         settingsWindow = ResidentWindow(
             title: "sode の設定",
-            sidebarAndDetail: SettingsViewController { pane in
-                switch pane {
-                case .general:
-                    [
-                        HotKeySettingView(
-                            hotKeySetting: hotKeySetting, layout: CurrentKeyboardLayout()),
-                        LaunchAtLoginView(launchAtLogin: LaunchAtLogin(item: MainAppLoginItem())),
-                    ]
-                case .applications:
-                    [
-                        ApplicationFoldersView(
-                            folders: applicationFolders, applications: applications)
-                    ]
-                case .folders:
-                    [OpenFoldersView(folders: openFolders)]
-                }
-            })
+            sidebarAndDetail: SettingsViewController(
+                general: [
+                    HotKeySettingView(
+                        hotKeySetting: hotKeySetting, layout: CurrentKeyboardLayout()),
+                    LaunchAtLoginView(launchAtLogin: LaunchAtLogin(item: MainAppLoginItem())),
+                ],
+                plugins: plugins.plugins))
 
         NSApp.mainMenu = makeMainMenu()
         statusItem = makeStatusItem()
@@ -193,55 +168,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// アプリを起動する。起動済みなら前面に出す。開けないときは、理由を表示する。
-    private func open(_ application: LauncherApplication) {
-        NSWorkspace.shared.openApplication(
-            at: URL(filePath: application.id), configuration: NSWorkspace.OpenConfiguration()
-        ) { [weak self] _, error in
-            guard let error else { return }
-
-            let reason = error.localizedDescription
-            DispatchQueue.main.async {
-                self?.showCannotOpen(application, reason: reason)
+    /// プラグインに候補を実行させる。実行できないときは、理由を表示する。
+    private func run(_ item: LauncherItem, of pluginID: String, in plugins: PluginRegistry) {
+        Task {
+            do {
+                try await plugins.run(item, of: pluginID)
+            } catch let failure as PluginFailure {
+                showCannotRun(message: failure.message, reason: failure.reason)
+            } catch {
+                showCannotRun(
+                    message: "「\(item.name)」を実行できませんでした", reason: String(describing: error))
             }
-        }
-    }
-
-    /// フォルダを Finder で開く。開けないときは、理由を表示する。
-    private func open(_ folder: LauncherFolder) {
-        do {
-            try FolderOpener.open(URL(filePath: folder.path, directoryHint: .isDirectory))
-        } catch {
-            logger.error("フォルダを開けない: \(String(describing: error), privacy: .public)")
-
-            let alert = NSAlert()
-            alert.alertStyle = .warning
-            alert.messageText = "「\(folder.name)」を開けませんでした"
-            alert.informativeText = "\(folder.path)\n\n\(String(describing: error))"
-            alert.addButton(withTitle: "OK")
-
-            NSApp.activate(ignoringOtherApps: true)
-            alert.runModal()
-        }
-    }
-
-    /// OS の操作を行う。行えないときは、理由を表示する。
-    private func perform(_ command: SystemCommand) {
-        do {
-            try systemControl.perform(command)
-        } catch {
-            logger.error(
-                "\(command.name, privacy: .public)を行えない: \(String(describing: error), privacy: .public)"
-            )
-
-            let alert = NSAlert()
-            alert.alertStyle = .warning
-            alert.messageText = "「\(command.name)」を行えませんでした"
-            alert.informativeText = String(describing: error)
-            alert.addButton(withTitle: "OK")
-
-            NSApp.activate(ignoringOtherApps: true)
-            alert.runModal()
         }
     }
 
@@ -360,12 +297,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return mainMenu
     }
 
-    private func showCannotOpen(_ application: LauncherApplication, reason: String) {
-        logger.error("アプリを開けない: \(reason, privacy: .public)")
+    private func showCannotRun(message: String, reason: String) {
+        logger.error("\(message, privacy: .public): \(reason, privacy: .public)")
 
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "「\(application.name)」を開けませんでした"
+        alert.messageText = message
         alert.informativeText = reason
         alert.addButton(withTitle: "OK")
 

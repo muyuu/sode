@@ -1,14 +1,10 @@
 import AppKit
-import SodeKit
 
-/// 設定のうち、ランチャーから開くフォルダを登録するところ。
+/// 設定のうち、アプリを探すフォルダを登録するところ。
 @MainActor
-final class OpenFoldersView: NSView {
-    private let folders: OpenFolders
-
-    /// 最後に確かめたときの、開けない理由。確かめる前と、開けそうなフォルダは入っていない。
-    private var problems: [URL: FolderProblem] = [:]
-    private var checking: Task<Void, Never>?
+final class ApplicationFoldersView: NSView {
+    private let folders: ApplicationFolders
+    private let applications: InstalledApplications
 
     private let tableView = NSTableView()
     private let addButton = NSButton(title: "追加…", target: nil, action: nil)
@@ -16,8 +12,10 @@ final class OpenFoldersView: NSView {
     private let emptyLabel = NSTextField(
         wrappingLabelWithString: "登録したフォルダはありません\n「追加…」を押すと、フォルダを選べます")
 
-    init(folders: OpenFolders) {
+    /// `applications` は、`folders` のフォルダを探すもの。探せなかった理由を、ここから読む。
+    init(folders: ApplicationFolders, applications: InstalledApplications) {
         self.folders = folders
+        self.applications = applications
 
         super.init(frame: .zero)
 
@@ -36,7 +34,7 @@ final class OpenFoldersView: NSView {
         let name = NSWindow.didBecomeKeyNotification
         NotificationCenter.default.removeObserver(self, name: name, object: nil)
 
-        // フォルダが無くなったり、ディスクがつながったりするのは、このアプリの外。
+        // フォルダが無くなったり、アクセスが許可されたりするのは、このアプリの外。
         if let newWindow {
             NotificationCenter.default.addObserver(
                 self, selector: #selector(refresh), name: name, object: newWindow)
@@ -44,7 +42,7 @@ final class OpenFoldersView: NSView {
     }
 
     private func setUpContent() {
-        let title = NSTextField(labelWithString: "開くフォルダ:")
+        let title = NSTextField(labelWithString: "アプリを探すフォルダ:")
 
         let list = makeList()
 
@@ -59,7 +57,10 @@ final class OpenFoldersView: NSView {
         buttons.spacing = 8
 
         let note = NSTextField(
-            wrappingLabelWithString: "登録したフォルダは、ランチャーで名前を入れると、Finder で開けます。中のフォルダは並びません。")
+            wrappingLabelWithString: """
+                /Applications などの標準の場所は、登録しなくても探します。\
+                登録したフォルダは、2 階層下のフォルダまで探します。
+                """)
         note.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         note.textColor = .secondaryLabelColor
 
@@ -91,7 +92,7 @@ final class OpenFoldersView: NSView {
     }
 
     private func makeList() -> NSView {
-        let column = NSTableColumn(identifier: OpenFolderCell.identifier)
+        let column = NSTableColumn(identifier: FolderCell.identifier)
         column.resizingMask = .autoresizingMask
         tableView.addTableColumn(column)
         tableView.headerView = nil
@@ -119,23 +120,13 @@ final class OpenFoldersView: NSView {
         removeButton.isEnabled = tableView.selectedRow >= 0
     }
 
-    /// 登録と、フォルダの今の様子を、表示に反映する。
+    /// 登録と、フォルダの今の様子を、表示とアプリの一覧に反映する。
     @objc private func refresh() {
         render()
 
-        // ネットワークのディスクは、答えるまで時間がかかることがある。
-        checking?.cancel()
-        let targets = folders.folders
-        checking = Task { [weak self] in
-            let found = await Task.detached {
-                Dictionary(
-                    targets.compactMap { folder in FolderProblem.check(folder).map { (folder, $0) } },
-                    uniquingKeysWith: { first, _ in first })
-            }.value
-            guard !Task.isCancelled, let self else { return }
-
-            problems = found
-            render()
+        Task { [weak self, applications] in
+            await applications.refresh()
+            self?.render()
         }
     }
 
@@ -147,7 +138,7 @@ final class OpenFoldersView: NSView {
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = true
         panel.prompt = "追加"
-        panel.message = "ランチャーから開くフォルダを選んでください。"
+        panel.message = "アプリを探すフォルダを選んでください。"
 
         panel.beginSheetModal(for: window) { [weak self] response in
             guard let self, response == .OK else { return }
@@ -166,7 +157,7 @@ final class OpenFoldersView: NSView {
     }
 }
 
-extension OpenFoldersView: NSTableViewDataSource, NSTableViewDelegate {
+extension ApplicationFoldersView: NSTableViewDataSource, NSTableViewDelegate {
     func numberOfRows(in tableView: NSTableView) -> Int {
         folders.folders.count
     }
@@ -175,11 +166,11 @@ extension OpenFoldersView: NSTableViewDataSource, NSTableViewDelegate {
         -> NSView?
     {
         let cell =
-            tableView.makeView(withIdentifier: OpenFolderCell.identifier, owner: nil)
-            as? OpenFolderCell ?? OpenFolderCell()
+            tableView.makeView(withIdentifier: FolderCell.identifier, owner: nil) as? FolderCell
+            ?? FolderCell()
 
         let folder = folders.folders[row]
-        cell.show(folder, problem: problems[folder])
+        cell.show(folder, problem: applications.problem(with: folder))
 
         return cell
     }
@@ -189,9 +180,9 @@ extension OpenFoldersView: NSTableViewDataSource, NSTableViewDelegate {
     }
 }
 
-/// 登録したフォルダの 1 行。場所と、開けないときはその理由を見せる。
-private final class OpenFolderCell: NSTableCellView {
-    static let identifier = NSUserInterfaceItemIdentifier("openFolder")
+/// 登録したフォルダの 1 行。場所と、探せないときはその理由を見せる。
+private final class FolderCell: NSTableCellView {
+    static let identifier = NSUserInterfaceItemIdentifier("folder")
 
     private let pathLabel = NSTextField(labelWithString: "")
     private let problemLabel = NSTextField(labelWithString: "")
@@ -229,11 +220,16 @@ private final class OpenFolderCell: NSTableCellView {
         fatalError("コードで作る")
     }
 
-    func show(_ folder: URL, problem: FolderProblem?) {
+    func show(_ folder: URL, problem: InstalledApplications.FolderProblem?) {
         pathLabel.stringValue = (folder.path as NSString).abbreviatingWithTildeInPath
         toolTip = folder.path
 
         problemLabel.isHidden = problem == nil
-        problemLabel.stringValue = problem.map { FolderOpener.Failure.problem($0).description } ?? ""
+        problemLabel.stringValue =
+            switch problem {
+            case nil: ""
+            case .notFound: "見つかりません。移動したか、ディスクが外れています。"
+            case .notReadable: "読めません。「ファイルとフォルダ」の許可か、アクセス権を確かめてください。"
+            }
     }
 }

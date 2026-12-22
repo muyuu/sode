@@ -1,7 +1,6 @@
 import AppKit
 import CoreAudio
 import IOKit.pwr_mgt
-import SodeCore
 
 /// OS の操作を、OS に頼んで行う。
 @MainActor
