@@ -28,6 +28,54 @@ class RowCellView: NSTableCellView {
     func updateColors() {}
 }
 
+/// 行を確定する数字のキー。行の左端に、どの種類の行でも同じ幅で出す。
+final class RowKeyCellView: RowCellView {
+    static let width: CGFloat = 24
+
+    private let box = NSBox()
+    private let label = NSTextField(labelWithString: "")
+
+    required init() {
+        super.init()
+
+        box.boxType = .custom
+        box.titlePosition = .noTitle
+        box.borderWidth = 0
+        box.cornerRadius = 4
+        box.contentViewMargins = .zero
+
+        label.font = .monospacedDigitSystemFont(ofSize: 11, weight: .semibold)
+
+        for view in [box, label] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(view)
+        }
+        NSLayoutConstraint.activate([
+            box.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
+            box.centerYAnchor.constraint(equalTo: centerYAnchor),
+            box.widthAnchor.constraint(equalToConstant: 16),
+            box.heightAnchor.constraint(equalToConstant: 16),
+
+            label.centerXAnchor.constraint(equalTo: box.centerXAnchor),
+            label.centerYAnchor.constraint(equalTo: box.centerYAnchor),
+        ])
+    }
+
+    /// `key` が `nil` の行では、幅だけを空ける。
+    func show(_ key: String?) {
+        label.stringValue = key ?? ""
+        box.isHidden = key == nil
+
+        updateColors()
+    }
+
+    // 数字を、背景の色で抜く。
+    override func updateColors() {
+        box.fillColor = isSelected ? .alternateSelectedControlTextColor : .secondaryLabelColor
+        label.textColor = isSelected ? .selectedContentBackgroundColor : .windowBackgroundColor
+    }
+}
+
 /// 打って確定すると他の状態に入る語と、その状態の名前。
 final class KeywordCellView: RowCellView {
     private let wordBadge = Badge(style: .quiet)
