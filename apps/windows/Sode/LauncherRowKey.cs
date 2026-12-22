@@ -27,4 +27,9 @@ internal static class LauncherRowKey
             _ => null,
         };
     }
+
+    /// <summary>
+    /// 0 から数えて <paramref name="index"/> の位置の行に添える、その行を確定する数字。キーが無い行では <c>null</c>。
+    /// </summary>
+    public static string? Label(int index) => index is >= 0 and < 9 ? $"{index + 1}" : null;
 }

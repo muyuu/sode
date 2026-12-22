@@ -22,4 +22,9 @@ public enum LauncherRowKey {
 
         return indices[Int(event.keyCode)]
     }
+
+    /// 0 から数えて `index` の位置の行に添える、その行を確定する数字。キーが無い行では `nil`。
+    public static func label(forRowAt index: Int) -> String? {
+        (0..<9).contains(index) ? "\(index + 1)" : nil
+    }
 }

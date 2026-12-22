@@ -24,6 +24,12 @@ private func rowIndex(
     #expect(try keys.map { try rowIndex($0) } == Array(0..<9))
 }
 
+@Test func 行に添える数字は_1_から_9_で_10_行目からは無い() {
+    #expect(LauncherRowKey.label(forRowAt: 0) == "1")
+    #expect(LauncherRowKey.label(forRowAt: 8) == "9")
+    #expect(LauncherRowKey.label(forRowAt: 9) == nil)
+}
+
 @Test func テンキーの数字でも_行を指す() throws {
     #expect(try rowIndex(kVK_ANSI_Keypad1, [.command, .numericPad]) == 0)
     #expect(try rowIndex(kVK_ANSI_Keypad9, [.command, .numericPad]) == 8)

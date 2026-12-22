@@ -20,6 +20,8 @@ final class LauncherPanelController: NSObject {
     private let modeBadge = Badge(style: .accent)
     private let searchField = NSTextField()
     private let tableView = NSTableView()
+    private let keyColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("key"))
+    private let rowColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("row"))
     private let emptyLabel = NSTextField(wrappingLabelWithString: "")
 
     private let noticeLabel = NSTextField(labelWithString: "")
@@ -182,9 +184,12 @@ final class LauncherPanelController: NSObject {
         let separator = NSBox()
         separator.boxType = .separator
 
-        let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("row"))
-        column.resizingMask = .autoresizingMask
-        tableView.addTableColumn(column)
+        keyColumn.width = RowKeyCellView.width
+        keyColumn.resizingMask = []
+        rowColumn.resizingMask = .autoresizingMask
+        tableView.addTableColumn(keyColumn)
+        tableView.addTableColumn(rowColumn)
+        tableView.intercellSpacing.width = 0
         tableView.headerView = nil
         tableView.style = .inset
         tableView.rowHeight = 30
@@ -359,8 +364,9 @@ final class LauncherPanelController: NSObject {
     }
 
     private func showLoadedThumbnail(of id: EntryId) {
+        let column = tableView.column(withIdentifier: rowColumn.identifier)
         tableView.enumerateAvailableRowViews { rowView, _ in
-            guard let cell = rowView.view(atColumn: 0) as? ImageCellView, cell.entryID == id
+            guard let cell = rowView.view(atColumn: column) as? ImageCellView, cell.entryID == id
             else { return }
 
             cell.showThumbnail(thumbnails.thumbnail(for: id))
@@ -449,6 +455,12 @@ extension LauncherPanelController: NSTableViewDataSource, NSTableViewDelegate {
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int)
         -> NSView?
     {
+        if tableColumn === keyColumn {
+            let cell: RowKeyCellView = reusableCell(in: tableView)
+            cell.show(LauncherRowKey.label(forRowAt: row))
+            return cell
+        }
+
         switch state.rows[row] {
         case .keyword(let keyword):
             let cell: KeywordCellView = reusableCell(in: tableView)
