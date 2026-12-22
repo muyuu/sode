@@ -134,6 +134,7 @@ internal sealed class LauncherRowList : ListBox
         LauncherRow.CalculationResult result => PresentCalculation(ResultText(result.Calculation)),
         LauncherRow.CalculationFailure failure => PresentCalculation(FailureText(failure.Problem)),
         LauncherRow.Command command => PresentCommand(command.CommandValue),
+        LauncherRow.Item item => PresentItem(item.ItemValue),
         _ => throw new ArgumentOutOfRangeException(nameof(row)),
     };
 
@@ -173,6 +174,25 @@ internal sealed class LauncherRowList : ListBox
         panel.Children.Add(ShellIcon(folder.Path));
         panel.Children.Add(Count("フォルダ"));
         panel.Children.Add(Line(folder.Name));
+
+        return panel;
+    }
+
+    private UIElement PresentItem(LauncherItem item)
+    {
+        var panel = new DockPanel();
+        panel.Children.Add(item.Icon switch
+        {
+            LauncherIcon.File file => ShellIcon(file.Path),
+            LauncherIcon.Folder folder => ShellIcon(folder.Path),
+            LauncherIcon.Symbol symbol => Glyph(symbol.Name),
+            _ => throw new ArgumentOutOfRangeException(nameof(item)),
+        });
+        if (item.Detail is { } detail)
+        {
+            panel.Children.Add(Count(detail));
+        }
+        panel.Children.Add(Line(item.Name));
 
         return panel;
     }
