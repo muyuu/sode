@@ -10,10 +10,7 @@ use std::time::SystemTime;
 
 use crate::{AppCandidate, AppUsageError, app_usage};
 use crate::{Entry, EntryId, HistoryError, history};
-use crate::{
-    LauncherApplication, LauncherFolder, LauncherItem, LauncherOutcome, LauncherState,
-    LauncherStores, launcher,
-};
+use crate::{LauncherItem, LauncherOutcome, LauncherState, LauncherStores, launcher};
 use crate::{Snippet, SnippetError, SnippetId, snippets};
 use crate::{SnippetManagerState, snippet_manager};
 
@@ -389,12 +386,12 @@ pub struct Launcher {
 
 #[uniffi::export]
 impl Launcher {
-    /// 最初の状態で、入力が空のランチャーを作る。アプリは、`set_applications` で渡すまで無い。
+    /// 最初の状態で、入力が空のランチャーを作る。プラグインの候補は、`set_items` で渡すまで無い。
     ///
-    /// 履歴の項目は `history` から、スニペットは `snippets` から並べる。確定したアプリと OS の操作は
+    /// 履歴の項目は `history` から、スニペットは `snippets` から並べる。確定したプラグインの候補は
     /// `app_usage` に記録し、よく開くものを上に並べる。どれも、他で使っていてもよい。
     /// `snippets` と `app_usage` は、開けなかったときに無しで渡す。スニペットの一覧は使えないことを示し、
-    /// アプリと OS の操作は名前だけで並ぶ。
+    /// プラグインの候補は名前だけで並ぶ。
     #[uniffi::constructor]
     pub fn new(
         history: Arc<History>,
@@ -421,22 +418,6 @@ impl Launcher {
         self.lock().state()
     }
 
-    /// 並べるアプリを `applications` にする。並びは、同じ強さで一致したときに一覧に出す順。
-    ///
-    /// 一覧は変えない。次に入力を変えるか出し直したときに、このアプリで並べる。
-    /// アプリの一覧が変わるたびに呼ぶ。
-    pub fn set_applications(&self, applications: Vec<LauncherApplication>) {
-        self.lock().set_applications(applications);
-    }
-
-    /// 並べるフォルダを `folders` にする。並びは、同じ強さで一致したときに一覧に出す順。
-    ///
-    /// 一覧は変えない。次に入力を変えるか出し直したときに、このフォルダで並べる。
-    /// フォルダの登録が変わるたびに呼ぶ。
-    pub fn set_folders(&self, folders: Vec<LauncherFolder>) {
-        self.lock().set_folders(folders);
-    }
-
     /// `plugin_id` のプラグインの候補を `items` にする。ほかのプラグインの候補は変えない。
     ///
     /// 同じ強さで一致した候補は、プラグインを最初に渡した順に、その中では `items` の順に並ぶ。
@@ -449,7 +430,7 @@ impl Launcher {
 
     /// 最初の状態にする。確定できなかった理由は消える。
     ///
-    /// 前に出したときに、最初の状態の行（アプリ・フォルダ・OS の操作・プラグインの候補・式の結果）を確定して閉じていれば、
+    /// 前に出したときに、プラグインの候補か式の結果を確定して閉じていれば、
     /// そのときの入力を入れ、一覧を絞って先頭を選ぶ。それ以外は、入力を空にする。
     /// 入れた入力は、その次に出すときには残らない。
     pub fn open(&self) {
@@ -458,7 +439,7 @@ impl Launcher {
 
     /// 入力を `query` にして、一覧を絞り直し、先頭を選ぶ。確定できなかった理由は消える。
     ///
-    /// 最初の状態では、アプリやプラグインの候補などを名前で絞り、よく開くものを上に並べる。入力が空の間は
+    /// 最初の状態では、プラグインの候補を名前で絞り、よく開くものを上に並べる。入力が空の間は
     /// それらを並べず、キーワードを並べる。入力がキーワードそのもののときは、そのキーワードを
     /// アプリより上に並べる。入力が式のときは、その結果か、結果を出せない理由を、先頭に並べる。
     /// 履歴の一覧では、履歴の検索で絞る。
@@ -485,7 +466,7 @@ impl Launcher {
 
     /// 選ばれている行を確定する。行が無いときは、何もせずに `LauncherOutcome::Nothing` を返す。
     ///
-    /// 確定したアプリやプラグインの候補などは、開いた記録に入れる。記録できなくても確定する。
+    /// 確定したプラグインの候補は、開いた記録に入れる。記録できなくても確定する。
     /// 履歴の項目・スニペット・式の結果は、クリップボードに書く内容を返す。
     /// 履歴の項目のファイルが 1 つでも無いとき、画像のデータを読めないときは、何も変えずに
     /// `Nothing` を返し、理由が `state` の `confirmation_failure` に入る。
@@ -819,7 +800,7 @@ mod tests {
     }
 
     #[test]
-    fn ランチャーは_渡したアプリと_開いた記録で並べる() {
+    fn ランチャーは_渡した候補と_開いた記録で並べる() {
         let dir = tempfile::tempdir().unwrap();
         let history = Arc::new(History::open(store_path(&dir)).unwrap());
         let path = dir.path().join("usage.db");
@@ -829,12 +810,17 @@ mod tests {
             .unwrap();
         let launcher = Launcher::new(history, None, Some(usage));
 
-        launcher.set_applications(
+        launcher.set_items(
+            "app".to_string(),
             ["Notes", "Notion"]
-                .map(|name| LauncherApplication {
+                .map(|name| LauncherItem {
                     id: format!("/Applications/{name}.app"),
                     name: name.to_string(),
                     other_names: vec![],
+                    detail: None,
+                    icon: crate::LauncherIcon::File {
+                        path: format!("/Applications/{name}.app"),
+                    },
                 })
                 .to_vec(),
         );
@@ -845,38 +831,11 @@ mod tests {
             .rows
             .into_iter()
             .map(|row| match row {
-                crate::LauncherRow::Application { application } => application.name,
-                row => panic!("アプリでない: {row:?}"),
+                crate::LauncherRow::Item { item, .. } => item.name,
+                row => panic!("候補でない: {row:?}"),
             })
             .collect();
         assert_eq!(names, ["Notion", "Notes"]);
-    }
-
-    #[test]
-    fn ランチャーは_渡したフォルダを並べ_確定するとそのフォルダを開くことになる() {
-        let dir = tempfile::tempdir().unwrap();
-        let history = Arc::new(History::open(store_path(&dir)).unwrap());
-        let launcher = Launcher::new(history, None, None);
-        let downloads = LauncherFolder {
-            path: "/Users/someone/Downloads".to_string(),
-            name: "ダウンロード".to_string(),
-        };
-
-        launcher.set_folders(vec![downloads.clone()]);
-        launcher.set_query("downl".to_string());
-
-        assert_eq!(
-            launcher.state().rows,
-            [crate::LauncherRow::Folder {
-                folder: downloads.clone()
-            }]
-        );
-        assert_eq!(
-            launcher.confirm(),
-            LauncherOutcome::Finished {
-                action: Some(crate::LauncherAction::OpenFolder { folder: downloads })
-            }
-        );
     }
 
     #[test]

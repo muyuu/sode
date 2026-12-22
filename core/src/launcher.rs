@@ -20,9 +20,6 @@ pub struct Launcher {
     empty_reason: Option<LauncherEmptyReason>,
     confirmation_failure: Option<LauncherConfirmationFailure>,
 
-    applications: Vec<LauncherApplication>,
-    folders: Vec<LauncherFolder>,
-
     /// プラグインの id と、その候補。最初に渡された順。
     items: Vec<(String, Vec<LauncherItem>)>,
 
@@ -65,7 +62,7 @@ pub struct LauncherState {
 /// 入力が何を絞り込むか。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum LauncherMode {
-    /// 最初の状態。入力はアプリと OS の操作を絞り込み、キーワードで他の状態に入る。
+    /// 最初の状態。入力はプラグインの候補を絞り込み、キーワードで他の状態に入る。
     Root,
 
     /// クリップボード履歴の一覧。
@@ -80,29 +77,6 @@ pub enum LauncherMode {
 pub struct LauncherKeyword {
     pub word: String,
     pub mode: LauncherMode,
-}
-
-/// ランチャーから開けるアプリ。
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
-pub struct LauncherApplication {
-    /// アプリを開くときに OS に渡す値。開き直しても同じアプリを指す。アプリを開いた記録の識別子にもなる。
-    pub id: String,
-
-    /// 一覧に見せる名前。
-    pub name: String,
-
-    /// `name` のほかに、絞り込みで一致させる名前。英語の名前など。
-    pub other_names: Vec<String>,
-}
-
-/// ランチャーから開けるフォルダ。
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
-pub struct LauncherFolder {
-    /// フォルダのフル パス。開くときに OS に渡す。
-    pub path: String,
-
-    /// 一覧に見せる名前。絞り込みでは、`path` の最後の名前でも一致する。
-    pub name: String,
 }
 
 /// プラグインが並べる候補。
@@ -136,33 +110,11 @@ pub enum LauncherIcon {
     Symbol { name: String },
 }
 
-/// ランチャーから行える OS の操作。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
-pub enum SystemCommand {
-    Sleep,
-    LockScreen,
-    LogOut,
-    Restart,
-    ShutDown,
-
-    /// 今の出力デバイスの音を、切っていれば戻し、出ていれば切る。
-    ToggleMute,
-}
-
 /// 一覧の 1 行。
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum LauncherRow {
     Keyword {
         keyword: LauncherKeyword,
-    },
-    Application {
-        application: LauncherApplication,
-    },
-    Folder {
-        folder: LauncherFolder,
-    },
-    Command {
-        command: SystemCommand,
     },
 
     /// `plugin_id` のプラグインの候補。
@@ -245,20 +197,11 @@ pub enum ClipboardContent {
 /// ランチャーを閉じた後に行うこと。
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum LauncherAction {
-    /// このアプリを開く。
-    OpenApplication { application: LauncherApplication },
-
-    /// このフォルダを開く。
-    OpenFolder { folder: LauncherFolder },
-
     /// クリップボードの内容を、使っていたアプリに貼り付ける。
     PasteClipboard,
 
     /// スニペットの管理を開く。
     OpenSnippetManager,
-
-    /// OS の操作を行う。
-    Perform { command: SystemCommand },
 
     /// `plugin_id` のプラグインに、この候補を実行させる。
     Run {
@@ -323,56 +266,8 @@ const KEYWORDS: [(&str, LauncherMode); 2] = [
     ("sp", LauncherMode::Snippets),
 ];
 
-impl SystemCommand {
-    /// 同じ強さで一致したときは、この順に並ぶ。
-    const ALL: [Self; 6] = [
-        Self::Sleep,
-        Self::LockScreen,
-        Self::LogOut,
-        Self::Restart,
-        Self::ShutDown,
-        Self::ToggleMute,
-    ];
-
-    /// 絞り込みで一致させる名前。両方の OS で一覧に見せる名前を含む。
-    fn names(self) -> &'static [&'static str] {
-        match self {
-            Self::Sleep => &["スリープ", "Sleep"],
-            Self::LockScreen => &["画面をロック", "ロック", "Lock Screen", "Lock"],
-            Self::LogOut => &[
-                "ログアウト",
-                "サインアウト",
-                "Log Out",
-                "Logout",
-                "Sign Out",
-            ],
-            Self::Restart => &["再起動", "Restart"],
-            Self::ShutDown => &["シャットダウン", "Shut Down", "Shutdown"],
-            Self::ToggleMute => &[
-                "ミュートの切り替え",
-                "ミュート",
-                "ミュート解除",
-                "Mute",
-                "Unmute",
-            ],
-        }
-    }
-
-    /// アプリを開いた記録に使う識別子。アプリの識別子（パスやシェルの名前）とは重ならない。
-    fn usage_id(self) -> &'static str {
-        match self {
-            Self::Sleep => "system:sleep",
-            Self::LockScreen => "system:lock-screen",
-            Self::LogOut => "system:log-out",
-            Self::Restart => "system:restart",
-            Self::ShutDown => "system:shut-down",
-            Self::ToggleMute => "system:toggle-mute",
-        }
-    }
-}
-
 impl Launcher {
-    /// 最初の状態で、入力が空のランチャーを作る。アプリは、[`Launcher::set_applications`] で渡すまで無い。
+    /// 最初の状態で、入力が空のランチャーを作る。プラグインの候補は、[`Launcher::set_items`] で渡すまで無い。
     pub fn new(stores: &mut LauncherStores, now: SystemTime) -> Self {
         let mut launcher = Self {
             mode: LauncherMode::Root,
@@ -381,8 +276,6 @@ impl Launcher {
             selected_index: None,
             empty_reason: None,
             confirmation_failure: None,
-            applications: Vec::new(),
-            folders: Vec::new(),
             items: Vec::new(),
             pending: None,
             retained_query: None,
@@ -404,20 +297,6 @@ impl Launcher {
         }
     }
 
-    /// 並べるアプリを `applications` にする。並びは、同じ強さで一致したときに一覧に出す順。
-    ///
-    /// 一覧は変えない。次に入力を変えるか出し直したときに、このアプリで並べる。
-    pub fn set_applications(&mut self, applications: Vec<LauncherApplication>) {
-        self.applications = applications;
-    }
-
-    /// 並べるフォルダを `folders` にする。並びは、同じ強さで一致したときに一覧に出す順。
-    ///
-    /// 一覧は変えない。次に入力を変えるか出し直したときに、このフォルダで並べる。
-    pub fn set_folders(&mut self, folders: Vec<LauncherFolder>) {
-        self.folders = folders;
-    }
-
     /// `plugin_id` のプラグインの候補を `items` にする。ほかのプラグインの候補は変えない。
     ///
     /// 同じ強さで一致した候補は、プラグインを最初に渡した順に、その中では `items` の順に並ぶ。
@@ -433,7 +312,7 @@ impl Launcher {
 
     /// 最初の状態にする。
     ///
-    /// 前に出したときに、最初の状態の行（アプリ・フォルダ・OS の操作・プラグインの候補・式の結果）を確定して閉じていれば、
+    /// 前に出したときに、プラグインの候補か式の結果を確定して閉じていれば、
     /// そのときの入力を入れ、一覧を絞って先頭を選ぶ。それ以外は、入力を空にする。
     /// 入れた入力は、その次に出すときには残らない。
     pub fn open(&mut self, stores: &mut LauncherStores, now: SystemTime) {
@@ -445,9 +324,9 @@ impl Launcher {
 
     /// 入力を `query` にして、一覧を絞り直し、先頭を選ぶ。確定できなかった理由は消える。
     ///
-    /// 最初の状態では、アプリやプラグインの候補などを名前で絞り、よく開くものを上に並べる。入力が空の間は
-    /// それらを並べず、キーワードを並べる。入力がキーワードそのもののときは、そのキーワードを
-    /// アプリより上に並べる。入力が式のときは、その結果か、結果を出せない理由を、先頭に並べる。
+    /// 最初の状態では、プラグインの候補を名前で絞り、よく開くものを上に並べる。入力が空の間は
+    /// 候補を並べず、キーワードを並べる。入力がキーワードそのもののときは、そのキーワードを
+    /// 候補より上に並べる。入力が式のときは、その結果か、結果を出せない理由を、先頭に並べる。
     /// 履歴の一覧では、履歴の検索で絞る。
     /// スニペットの一覧では、そのときのスニペットを、名前と本文の検索で絞る。
     /// スニペットが 1 つも無いときは、入力によらず、管理を開く行だけを並べる。
@@ -528,7 +407,7 @@ impl Launcher {
 
     /// 選ばれている行を確定する。行が無いときは、何もせずに [`LauncherOutcome::Nothing`] を返す。
     ///
-    /// 確定したアプリやプラグインの候補などは、開いた記録に入れる。記録できなくても確定する。
+    /// 確定したプラグインの候補は、開いた記録に入れる。記録できなくても確定する。
     /// 履歴の項目・スニペット・式の結果は、クリップボードに書く内容を返す。確定は
     /// [`Launcher::complete_confirmation`] で終わる。
     /// 履歴の項目のファイルが 1 つでも無いとき、画像のデータを読めないときは、何も変えずに
@@ -543,24 +422,6 @@ impl Launcher {
             LauncherRow::Keyword { keyword } => {
                 self.enter(keyword.mode, stores, now);
                 LauncherOutcome::EnteredMode
-            }
-
-            LauncherRow::Application { application } => {
-                record_opening(stores, &usage_id("app", &application.id), now);
-                self.retain_query();
-                finished(LauncherAction::OpenApplication { application })
-            }
-
-            LauncherRow::Folder { folder } => {
-                record_opening(stores, &usage_id("folder", &folder.path), now);
-                self.retain_query();
-                finished(LauncherAction::OpenFolder { folder })
-            }
-
-            LauncherRow::Command { command } => {
-                record_opening(stores, command.usage_id(), now);
-                self.retain_query();
-                finished(LauncherAction::Perform { command })
             }
 
             LauncherRow::Item { plugin_id, item } => {
@@ -692,61 +553,21 @@ impl Launcher {
 
     /// 名前で絞る行と、絞り込みと並べ替えに使う値。並びは、同じ強さで一致したときに一覧に出す順。
     fn candidates(&self) -> Vec<(AppCandidate, LauncherRow)> {
-        let applications = self.applications.iter().map(|application| {
-            let candidate = AppCandidate {
-                id: usage_id("app", &application.id),
-                names: names(&application.name, &application.other_names),
-            };
-            let row = LauncherRow::Application {
-                application: application.clone(),
-            };
-            (candidate, row)
-        });
-
-        let folders = self.folders.iter().map(|folder| {
-            let candidate = AppCandidate {
-                id: usage_id("folder", &folder.path),
-                names: std::iter::once(folder.name.clone())
-                    .chain(last_name(&folder.path))
-                    .collect(),
-            };
-            let row = LauncherRow::Folder {
-                folder: folder.clone(),
-            };
-            (candidate, row)
-        });
-
-        // OS の操作をプラグインが渡すアプリで、同じ操作を 2 つ並べない。
-        let has_system_plugin = self.items.iter().any(|(id, _)| id == "system");
-        let commands = SystemCommand::ALL
+        self.items
             .iter()
-            .filter(|_| !has_system_plugin)
-            .map(|&command| {
-                let candidate = AppCandidate {
-                    id: command.usage_id().to_string(),
-                    names: command.names().iter().map(|n| n.to_string()).collect(),
-                };
-                (candidate, LauncherRow::Command { command })
-            });
-
-        let items = self.items.iter().flat_map(|(plugin_id, items)| {
-            items.iter().map(move |item| {
-                let candidate = AppCandidate {
-                    id: usage_id(plugin_id, &item.id),
-                    names: names(&item.name, &item.other_names),
-                };
-                let row = LauncherRow::Item {
-                    plugin_id: plugin_id.clone(),
-                    item: item.clone(),
-                };
-                (candidate, row)
+            .flat_map(|(plugin_id, items)| {
+                items.iter().map(move |item| {
+                    let candidate = AppCandidate {
+                        id: usage_id(plugin_id, &item.id),
+                        names: names(&item.name, &item.other_names),
+                    };
+                    let row = LauncherRow::Item {
+                        plugin_id: plugin_id.clone(),
+                        item: item.clone(),
+                    };
+                    (candidate, row)
+                })
             })
-        });
-
-        applications
-            .chain(folders)
-            .chain(commands)
-            .chain(items)
             .collect()
     }
 
@@ -812,13 +633,6 @@ fn names(name: &str, other_names: &[String]) -> Vec<String> {
         .collect()
 }
 
-/// `path` の最後の名前。ドライブやボリュームの直下のように、名前の無いパスでは無い。
-fn last_name(path: &str) -> Option<String> {
-    Path::new(path)
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-}
-
 fn calculation_rows(query: &str) -> Vec<LauncherRow> {
     let row = match calculate(query) {
         Ok(calculation) => LauncherRow::CalculationResult { calculation },
@@ -846,25 +660,6 @@ mod tests {
 
     fn at(secs: u64) -> SystemTime {
         SystemTime::UNIX_EPOCH + Duration::from_secs(secs)
-    }
-
-    fn app(name: &str) -> LauncherApplication {
-        app_with(name, &[])
-    }
-
-    fn app_with(name: &str, other_names: &[&str]) -> LauncherApplication {
-        LauncherApplication {
-            id: format!("/Applications/{}.app", other_names.first().unwrap_or(&name)),
-            name: name.to_string(),
-            other_names: other_names.iter().map(|n| n.to_string()).collect(),
-        }
-    }
-
-    fn folder(name: &str, path: &str) -> LauncherFolder {
-        LauncherFolder {
-            path: path.to_string(),
-            name: name.to_string(),
-        }
     }
 
     /// `id` も名前も `name` の候補。
@@ -897,9 +692,6 @@ mod tests {
     fn describe(row: &LauncherRow) -> String {
         match row {
             LauncherRow::Keyword { keyword } => format!("keyword:{}", keyword.word),
-            LauncherRow::Application { application } => format!("app:{}", application.name),
-            LauncherRow::Folder { folder } => format!("folder:{}", folder.name),
-            LauncherRow::Command { command } => format!("system:{command:?}"),
             LauncherRow::Item { plugin_id, item } => format!("{plugin_id}/{}", item.name),
             LauncherRow::HistoryEntry { entry } => describe_entry(entry),
             LauncherRow::SnippetEntry { snippet } => format!("snippet:{}", snippet.name),
@@ -937,7 +729,8 @@ mod tests {
     }
 
     struct Options<'a> {
-        apps: Vec<LauncherApplication>,
+        /// `app` のプラグインの候補の名前。
+        apps: &'a [&'a str],
         history: &'a [&'a str],
         snippets: &'a [(&'a str, &'a str)],
         has_snippets: bool,
@@ -947,7 +740,7 @@ mod tests {
     impl Default for Options<'_> {
         fn default() -> Self {
             Self {
-                apps: vec![],
+                apps: &[],
                 history: &[],
                 snippets: &[],
                 has_snippets: true,
@@ -961,7 +754,8 @@ mod tests {
             Self::with(Options::default())
         }
 
-        fn apps(apps: Vec<LauncherApplication>) -> Self {
+        /// `app` のプラグインが `apps` を候補にしているもので作る。
+        fn apps(apps: &[&str]) -> Self {
             Self::with(Options {
                 apps,
                 ..Options::default()
@@ -1016,7 +810,7 @@ mod tests {
                 has_app_usage: options.has_app_usage,
                 launcher,
             };
-            fixture.launcher.set_applications(options.apps);
+            fixture.set_items("app", options.apps);
             fixture
         }
 
@@ -1131,7 +925,7 @@ mod tests {
     #[test]
     fn 開くと_最初の状態で_アプリは並ばず_キーワードが並ぶ() {
         let mut fixture = Fixture::with(Options {
-            apps: vec![app("Notes")],
+            apps: &["Notes"],
             history: &["a"],
             ..Options::default()
         });
@@ -1149,7 +943,7 @@ mod tests {
     #[test]
     fn 文字を打つと_アプリが名前で絞られ_先頭が選ばれる() {
         let mut fixture = Fixture::with(Options {
-            apps: vec![app("Calculator"), app("Calendar"), app("Notes")],
+            apps: &["Calculator", "Calendar", "Notes"],
             snippets: &[("Call", "calling")],
             ..Options::default()
         });
@@ -1158,52 +952,33 @@ mod tests {
         fixture.set_query("CAL");
 
         assert_eq!(fixture.state().query, "CAL");
-        assert_eq!(fixture.shown(), ["app:Calculator", "app:Calendar"]);
-        assert_eq!(fixture.selected().as_deref(), Some("app:Calculator"));
-    }
-
-    #[test]
-    fn アプリは_表示される名前でも_ほかの名前でも一致する() {
-        let mut fixture = Fixture::apps(vec![
-            app_with("カレンダー", &["Calendar"]),
-            app_with("メモ", &["Notes"]),
-        ]);
-        fixture.open();
-
-        fixture.set_query("カレ");
-        assert_eq!(fixture.shown(), ["app:カレンダー"]);
-
-        fixture.set_query("calen");
-        assert_eq!(fixture.shown(), ["app:カレンダー"]);
+        assert_eq!(fixture.shown(), ["app/Calculator", "app/Calendar"]);
+        assert_eq!(fixture.selected().as_deref(), Some("app/Calculator"));
     }
 
     #[test]
     fn アプリは_日本語の名前でも絞られる() {
-        let mut fixture = Fixture::apps(vec![app("メモ帳"), app("電卓")]);
+        let mut fixture = Fixture::apps(&["メモ帳", "電卓"]);
         fixture.open();
 
         fixture.set_query("メモ");
 
-        assert_eq!(fixture.shown(), ["app:メモ帳"]);
+        assert_eq!(fixture.shown(), ["app/メモ帳"]);
     }
 
     #[test]
     fn アプリは_一致の強い順に並ぶ() {
-        let mut fixture = Fixture::apps(vec![
-            app("Console"),
-            app("Visual Studio Code"),
-            app("Xcode"),
-        ]);
+        let mut fixture = Fixture::apps(&["Console", "Visual Studio Code", "Xcode"]);
         fixture.open();
 
         fixture.set_query("code");
 
-        assert_eq!(fixture.shown(), ["app:Visual Studio Code", "app:Xcode"]);
+        assert_eq!(fixture.shown(), ["app/Visual Studio Code", "app/Xcode"]);
     }
 
     #[test]
     fn 入力を消すと_アプリは並ばず_キーワードに戻る() {
-        let mut fixture = Fixture::apps(vec![app("Notes")]);
+        let mut fixture = Fixture::apps(&["Notes"]);
         fixture.open();
         fixture.set_query("no");
 
@@ -1214,7 +989,7 @@ mod tests {
 
     #[test]
     fn 一致するアプリが無いときは_一致が無いことが分かる() {
-        let mut fixture = Fixture::apps(vec![app("Notes")]);
+        let mut fixture = Fixture::apps(&["Notes"]);
         fixture.open();
 
         fixture.set_query("zzz");
@@ -1227,67 +1002,34 @@ mod tests {
     }
 
     #[test]
-    fn 絞り込みは_そのときのアプリの一覧で行う() {
-        let mut fixture = Fixture::apps(vec![app("Notes")]);
-        fixture.open();
-        fixture.set_query("no");
-
-        fixture
-            .launcher
-            .set_applications(vec![app("Notes"), app("Notion")]);
-        assert_eq!(fixture.shown(), ["app:Notes"]);
-        fixture.set_query("not");
-
-        assert_eq!(fixture.shown(), ["app:Notes", "app:Notion"]);
-    }
-
-    #[test]
     fn 行の選択は_上下で動き_端では止まる() {
-        let mut fixture = Fixture::apps(vec![app("Notability"), app("Notes"), app("Notion")]);
+        let mut fixture = Fixture::apps(&["Notability", "Notes", "Notion"]);
         fixture.open();
         fixture.set_query("not");
 
         fixture.launcher.select_previous();
-        assert_eq!(fixture.selected().as_deref(), Some("app:Notability"));
+        assert_eq!(fixture.selected().as_deref(), Some("app/Notability"));
 
         fixture.launcher.select_next();
         fixture.launcher.select_next();
         fixture.launcher.select_next();
-        assert_eq!(fixture.selected().as_deref(), Some("app:Notion"));
+        assert_eq!(fixture.selected().as_deref(), Some("app/Notion"));
 
         fixture.launcher.select(1);
-        assert_eq!(fixture.selected().as_deref(), Some("app:Notes"));
+        assert_eq!(fixture.selected().as_deref(), Some("app/Notes"));
 
         fixture.launcher.select(3);
-        assert_eq!(fixture.selected().as_deref(), Some("app:Notes"));
-    }
-
-    #[test]
-    fn アプリを確定すると_そのアプリを開くことになる() {
-        let notes = app("Notes");
-        let mut fixture = Fixture::apps(vec![app("Notability"), notes.clone()]);
-        fixture.open();
-        fixture.set_query("not");
-        fixture.launcher.select_next();
-
-        assert_eq!(
-            fixture.confirm(),
-            finished(Some(LauncherAction::OpenApplication { application: notes }))
-        );
+        assert_eq!(fixture.selected().as_deref(), Some("app/Notes"));
     }
 
     #[test]
     fn 開いたアプリは_次から上に並ぶ() {
-        let mut fixture = Fixture::apps(vec![
-            app("Console"),
-            app("Visual Studio Code"),
-            app("Xcode"),
-        ]);
+        let mut fixture = Fixture::apps(&["Console", "Visual Studio Code", "Xcode"]);
         fixture.open();
         fixture.set_query("co");
         assert_eq!(
             fixture.shown(),
-            ["app:Console", "app:Visual Studio Code", "app:Xcode"]
+            ["app/Console", "app/Visual Studio Code", "app/Xcode"]
         );
 
         fixture.launcher.select_next();
@@ -1297,17 +1039,17 @@ mod tests {
 
         assert_eq!(
             fixture.shown(),
-            ["app:Visual Studio Code", "app:Console", "app:Xcode"]
+            ["app/Visual Studio Code", "app/Console", "app/Xcode"]
         );
         assert_eq!(
             fixture.selected().as_deref(),
-            Some("app:Visual Studio Code")
+            Some("app/Visual Studio Code")
         );
     }
 
     #[test]
     fn 選んだだけで確定しなければ_並びは変わらない() {
-        let mut fixture = Fixture::apps(vec![app("Notes"), app("Notion")]);
+        let mut fixture = Fixture::apps(&["Notes", "Notion"]);
         fixture.open();
         fixture.set_query("no");
         fixture.launcher.select_next();
@@ -1315,152 +1057,7 @@ mod tests {
         fixture.open();
         fixture.set_query("no");
 
-        assert_eq!(fixture.shown(), ["app:Notes", "app:Notion"]);
-    }
-
-    #[test]
-    fn 開いた記録を使えないときも_アプリは名前で並び_開ける() {
-        let notes = app_with("Notes", &["Memo"]);
-        let mut fixture = Fixture::with(Options {
-            apps: vec![app("Emacs"), notes.clone()],
-            has_app_usage: false,
-            ..Options::default()
-        });
-
-        for _ in 0..2 {
-            fixture.open();
-            fixture.set_query("m");
-
-            assert_eq!(
-                fixture.shown(),
-                ["app:Notes", "system:ToggleMute", "app:Emacs"]
-            );
-            assert_eq!(
-                fixture.confirm(),
-                finished(Some(LauncherAction::OpenApplication {
-                    application: notes.clone()
-                }))
-            );
-        }
-    }
-
-    // 開くフォルダ
-
-    #[test]
-    fn フォルダは_名前に一致すると_アプリとOS_の操作と並ぶ() {
-        let mut fixture = Fixture::apps(vec![app("Downie")]);
-        fixture
-            .launcher
-            .set_folders(vec![folder("Downloads", "/Users/someone/Downloads")]);
-        fixture.open();
-
-        fixture.set_query("dow");
-
-        assert_eq!(
-            fixture.shown(),
-            ["app:Downie", "folder:Downloads", "system:ShutDown"]
-        );
-    }
-
-    #[test]
-    fn フォルダは_見せる名前でも_パスの最後の名前でも一致する() {
-        let mut fixture = Fixture::new();
-        fixture
-            .launcher
-            .set_folders(vec![folder("ダウンロード", "/Users/someone/Downloads")]);
-        fixture.open();
-
-        fixture.set_query("ダウンロ");
-        assert_eq!(fixture.shown(), ["folder:ダウンロード"]);
-
-        fixture.set_query("downloads");
-        assert_eq!(fixture.shown(), ["folder:ダウンロード"]);
-    }
-
-    #[test]
-    fn 入力が空のときは_フォルダは並ばない() {
-        let mut fixture = Fixture::new();
-        fixture
-            .launcher
-            .set_folders(vec![folder("Downloads", "/Users/someone/Downloads")]);
-        fixture.open();
-
-        assert_eq!(fixture.shown(), ["keyword:cb", "keyword:sp"]);
-    }
-
-    #[test]
-    fn フォルダを確定すると_閉じてそのフォルダを開くことになる() {
-        let downloads = folder("Downloads", "/Users/someone/Downloads");
-        let mut fixture = Fixture::new();
-        fixture.launcher.set_folders(vec![downloads.clone()]);
-        fixture.open();
-        fixture.set_query("downl");
-
-        assert_eq!(
-            fixture.confirm(),
-            finished(Some(LauncherAction::OpenFolder { folder: downloads }))
-        );
-    }
-
-    #[test]
-    fn 開いたフォルダは_次から上に並ぶ() {
-        let mut fixture = Fixture::apps(vec![app("Downie")]);
-        fixture
-            .launcher
-            .set_folders(vec![folder("Downloads", "/Users/someone/Downloads")]);
-        fixture.open();
-        fixture.set_query("dow");
-        fixture.launcher.select_next();
-        fixture.confirm();
-
-        fixture.open();
-        fixture.set_query("dow");
-
-        assert_eq!(
-            fixture.shown(),
-            ["folder:Downloads", "app:Downie", "system:ShutDown"]
-        );
-    }
-
-    #[test]
-    fn フォルダを開いた記録は_同じパスのアプリの並びに効かない() {
-        let tools = LauncherApplication {
-            id: "/Users/someone/Tools".to_string(),
-            name: "Tools".to_string(),
-            other_names: vec![],
-        };
-        let mut fixture = Fixture::apps(vec![tools]);
-        fixture
-            .launcher
-            .set_folders(vec![folder("Tools", "/Users/someone/Tools")]);
-        fixture.open();
-        fixture.set_query("tools");
-        assert_eq!(fixture.shown(), ["app:Tools", "folder:Tools"]);
-
-        fixture.launcher.select_next();
-        fixture.confirm();
-        fixture.open();
-        fixture.set_query("tools");
-
-        assert_eq!(fixture.shown(), ["folder:Tools", "app:Tools"]);
-    }
-
-    #[test]
-    fn 開いた記録を使えないときも_フォルダは名前で並び_開ける() {
-        let downloads = folder("Downloads", "/Users/someone/Downloads");
-        let mut fixture = Fixture::with(Options {
-            has_app_usage: false,
-            ..Options::default()
-        });
-        fixture.launcher.set_folders(vec![downloads.clone()]);
-        fixture.open();
-        fixture.set_query("downl");
-
-        assert_eq!(fixture.shown(), ["folder:Downloads"]);
-        assert_eq!(
-            fixture.confirm(),
-            finished(Some(LauncherAction::OpenFolder { folder: downloads }))
-        );
+        assert_eq!(fixture.shown(), ["app/Notes", "app/Notion"]);
     }
 
     // プラグインの候補
@@ -1590,43 +1187,16 @@ mod tests {
     }
 
     #[test]
-    fn アプリ_フォルダ_OS_の操作を開いた記録は_同じものをプラグインの候補にしても効く() {
-        let mut fixture = Fixture::apps(vec![app("Sleep Cycle")]);
-        fixture
-            .launcher
-            .set_folders(vec![folder("Sleeping", "/Users/someone/Sleeping")]);
-        for (query, times) in [("sleep cycle", 1), ("sleeping", 2), ("スリープ", 3)] {
-            for _ in 0..times {
-                fixture.open();
-                fixture.set_query(query);
-                fixture.confirm();
-            }
-        }
-        fixture.launcher.set_applications(vec![]);
-        fixture.launcher.set_folders(vec![]);
-
-        let with_id = |id: &str, name: &str| LauncherItem {
-            id: id.to_string(),
-            ..item(name)
-        };
-        fixture.launcher.set_items(
-            "app".to_string(),
-            vec![with_id("/Applications/Sleep Cycle.app", "Sleep Cycle")],
-        );
-        fixture.launcher.set_items(
-            "folder".to_string(),
-            vec![with_id("/Users/someone/Sleeping", "Sleeping")],
-        );
-        fixture
-            .launcher
-            .set_items("system".to_string(), vec![with_id("sleep", "Sleep")]);
+    fn 候補の記録は_プラグインの_id_と候補の識別子で引かれる() {
+        let mut fixture = Fixture::new();
+        fixture.set_items("app", &["Notes"]);
+        fixture.set_items("system", &["Now"]);
+        fixture.app_usage.record("system:Now", at(NOW)).unwrap();
         fixture.open();
-        fixture.set_query("sleep");
 
-        assert_eq!(
-            fixture.shown(),
-            ["system/Sleep", "folder/Sleeping", "app/Sleep Cycle"]
-        );
+        fixture.set_query("no");
+
+        assert_eq!(fixture.shown(), ["system/Now", "app/Notes"]);
     }
 
     #[test]
@@ -1643,139 +1213,37 @@ mod tests {
         assert_eq!(fixture.selected().as_deref(), Some("one/Notes"));
     }
 
-    // OS の操作
-
-    #[test]
-    fn OS_の操作は_名前に一致するとアプリと並ぶ() {
-        let mut fixture = Fixture::apps(vec![app("Sleep Cycle"), app("Notes")]);
-        fixture.open();
-
-        fixture.set_query("スリ");
-        assert_eq!(fixture.shown(), ["system:Sleep"]);
-
-        fixture.set_query("sleep");
-        assert_eq!(fixture.shown(), ["app:Sleep Cycle", "system:Sleep"]);
-    }
-
-    #[test]
-    fn OS_の操作は_日本語の名前でも英語の名前でも一致する() {
-        use SystemCommand::*;
-        let cases = [
-            ("再起動", Restart),
-            ("restart", Restart),
-            ("シャット", ShutDown),
-            ("shut down", ShutDown),
-            ("shutdown", ShutDown),
-            ("ログアウト", LogOut),
-            ("log out", LogOut),
-            ("logout", LogOut),
-            ("サインアウト", LogOut),
-            ("sign out", LogOut),
-            ("ロック", LockScreen),
-            ("画面をロック", LockScreen),
-            ("lock", LockScreen),
-            ("ミュート", ToggleMute),
-            ("mute", ToggleMute),
-            ("unmute", ToggleMute),
-        ];
-        let mut fixture = Fixture::new();
-
-        for (query, command) in cases {
-            fixture.open();
-            fixture.set_query(query);
-
-            assert_eq!(fixture.shown(), [format!("system:{command:?}")], "{query}");
-        }
-    }
-
-    #[test]
-    fn 入力が空のときは_OS_の操作は並ばない() {
-        let mut fixture = Fixture::new();
-
-        fixture.open();
-
-        assert_eq!(fixture.shown(), ["keyword:cb", "keyword:sp"]);
-    }
-
-    #[test]
-    fn OS_の操作を確定すると_閉じてその操作を行うことになる() {
-        let mut fixture = Fixture::new();
-        fixture.open();
-        fixture.set_query("sleep");
-
-        assert_eq!(
-            fixture.confirm(),
-            finished(Some(LauncherAction::Perform {
-                command: SystemCommand::Sleep
-            }))
-        );
-    }
-
-    #[test]
-    fn 確定した_OS_の操作は_次から上に並ぶ() {
-        let mut fixture = Fixture::apps(vec![app("Sleep Cycle")]);
-        fixture.open();
-        fixture.set_query("sl");
-        assert_eq!(fixture.shown(), ["app:Sleep Cycle", "system:Sleep"]);
-
-        fixture.launcher.select_next();
-        fixture.confirm();
-        fixture.open();
-        fixture.set_query("sl");
-
-        assert_eq!(fixture.shown(), ["system:Sleep", "app:Sleep Cycle"]);
-    }
-
-    #[test]
-    fn 開いた記録を使えないときも_OS_の操作は名前で並び_行える() {
-        let mut fixture = Fixture::with(Options {
-            has_app_usage: false,
-            ..Options::default()
-        });
-        fixture.open();
-
-        fixture.set_query("sleep");
-
-        assert_eq!(fixture.shown(), ["system:Sleep"]);
-        assert_eq!(
-            fixture.confirm(),
-            finished(Some(LauncherAction::Perform {
-                command: SystemCommand::Sleep
-            }))
-        );
-    }
-
     // キーワード
 
     #[test]
     fn キーワードを打つと_キーワードがアプリより上に並ぶ() {
-        let mut fixture = Fixture::apps(vec![app("CB Radio")]);
+        let mut fixture = Fixture::apps(&["CB Radio"]);
         fixture.open();
 
         fixture.set_query("cb");
-        assert_eq!(fixture.shown(), ["keyword:cb", "app:CB Radio"]);
+        assert_eq!(fixture.shown(), ["keyword:cb", "app/CB Radio"]);
         assert_eq!(fixture.selected().as_deref(), Some("keyword:cb"));
 
         fixture.set_query(" CB ");
-        assert_eq!(fixture.shown(), ["keyword:cb", "app:CB Radio"]);
+        assert_eq!(fixture.shown(), ["keyword:cb", "app/CB Radio"]);
     }
 
     #[test]
     fn キーワードの途中までや_続きのある入力では_キーワードは並ばない() {
-        let mut fixture = Fixture::apps(vec![app("CB Radio")]);
+        let mut fixture = Fixture::apps(&["CB Radio"]);
         fixture.open();
 
         fixture.set_query("c");
-        assert_eq!(fixture.shown(), ["app:CB Radio", "system:LockScreen"]);
+        assert_eq!(fixture.shown(), ["app/CB Radio"]);
 
         fixture.set_query("cb r");
-        assert_eq!(fixture.shown(), ["app:CB Radio"]);
+        assert_eq!(fixture.shown(), ["app/CB Radio"]);
     }
 
     #[test]
     fn キーワードを確定すると_履歴の一覧に切り替わり_入力は空になる() {
         let mut fixture = Fixture::with(Options {
-            apps: vec![app("Notes")],
+            apps: &["Notes"],
             history: &["a", "b"],
             ..Options::default()
         });
@@ -1805,23 +1273,23 @@ mod tests {
 
     #[test]
     fn 式を打つと_結果が先頭に並び_アプリがその下に並ぶ() {
-        let mut fixture = Fixture::apps(vec![app("1+1 Math"), app("Notes")]);
+        let mut fixture = Fixture::apps(&["1+1 Math", "Notes"]);
         fixture.open();
 
         fixture.set_query("1+1");
 
-        assert_eq!(fixture.shown(), ["calculation:2", "app:1+1 Math"]);
+        assert_eq!(fixture.shown(), ["calculation:2", "app/1+1 Math"]);
         assert_eq!(fixture.selected().as_deref(), Some("calculation:2"));
         assert_eq!(fixture.state().empty_reason, None);
     }
 
     #[test]
     fn 数だけの入力や_途中の式では_結果は並ばない() {
-        let mut fixture = Fixture::apps(vec![app("42 Notes")]);
+        let mut fixture = Fixture::apps(&["42 Notes"]);
         fixture.open();
 
         fixture.set_query("42");
-        assert_eq!(fixture.shown(), ["app:42 Notes"]);
+        assert_eq!(fixture.shown(), ["app/42 Notes"]);
 
         fixture.set_query("1 +");
         assert!(fixture.shown().is_empty());
@@ -1894,7 +1362,7 @@ mod tests {
     #[test]
     fn 履歴の一覧では_入力で履歴が絞られ_アプリもキーワードも並ばない() {
         let mut fixture = Fixture::with(Options {
-            apps: vec![app("Apple Music")],
+            apps: &["Apple Music"],
             history: &["apple pie", "banana", "cb", "pineapple"],
             ..Options::default()
         });
@@ -2194,7 +1662,7 @@ mod tests {
     #[test]
     fn sp_を確定すると_スニペットの一覧に切り替わり_名前の順に並ぶ() {
         let mut fixture = Fixture::with(Options {
-            apps: vec![app("Spotify")],
+            apps: &["Spotify"],
             history: &["a"],
             snippets: &[("挨拶", "こんにちは"), ("Address", "東京都")],
             ..Options::default()
@@ -2202,7 +1670,7 @@ mod tests {
         fixture.open();
 
         fixture.set_query("sp");
-        assert_eq!(fixture.shown(), ["keyword:sp", "app:Spotify"]);
+        assert_eq!(fixture.shown(), ["keyword:sp", "app/Spotify"]);
         assert_eq!(fixture.confirm(), LauncherOutcome::EnteredMode);
 
         let state = fixture.state();
@@ -2399,7 +1867,7 @@ mod tests {
 
     #[test]
     fn アプリを確定して閉じると_次に出したとき_その入力で絞られ先頭が選ばれる() {
-        let mut fixture = Fixture::apps(vec![app("Notability"), app("Notes"), app("Notion")]);
+        let mut fixture = Fixture::apps(&["Notability", "Notes", "Notion"]);
         fixture.open();
         fixture.set_query("not");
         fixture.launcher.select_next();
@@ -2410,37 +1878,8 @@ mod tests {
         let state = fixture.state();
         assert_eq!(state.mode, LauncherMode::Root);
         assert_eq!(state.query, "not");
-        assert_eq!(fixture.shown()[0], "app:Notes");
-        assert_eq!(fixture.selected().as_deref(), Some("app:Notes"));
-    }
-
-    #[test]
-    fn フォルダを確定して閉じると_次に出したとき_その入力が残る() {
-        let mut fixture = Fixture::new();
-        fixture
-            .launcher
-            .set_folders(vec![folder("Downloads", "/Users/someone/Downloads")]);
-        fixture.open();
-        fixture.set_query("downl");
-        fixture.confirm();
-
-        fixture.open();
-
-        assert_eq!(fixture.state().query, "downl");
-        assert_eq!(fixture.selected().as_deref(), Some("folder:Downloads"));
-    }
-
-    #[test]
-    fn OS_の操作を確定して閉じると_次に出したとき_その入力が残る() {
-        let mut fixture = Fixture::new();
-        fixture.open();
-        fixture.set_query("sleep");
-        fixture.confirm();
-
-        fixture.open();
-
-        assert_eq!(fixture.state().query, "sleep");
-        assert_eq!(fixture.selected().as_deref(), Some("system:Sleep"));
+        assert_eq!(fixture.shown()[0], "app/Notes");
+        assert_eq!(fixture.selected().as_deref(), Some("app/Notes"));
     }
 
     #[test]
@@ -2470,7 +1909,7 @@ mod tests {
 
     #[test]
     fn 確定せずに出し直すと_空の入力から始まる() {
-        let mut fixture = Fixture::apps(vec![app("Notes")]);
+        let mut fixture = Fixture::apps(&["Notes"]);
         fixture.open();
         fixture.set_query("no");
 
@@ -2482,7 +1921,7 @@ mod tests {
 
     #[test]
     fn 残した入力は_一度出すと消える() {
-        let mut fixture = Fixture::apps(vec![app("Notes")]);
+        let mut fixture = Fixture::apps(&["Notes"]);
         fixture.open();
         fixture.set_query("no");
         fixture.confirm();

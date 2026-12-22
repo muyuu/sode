@@ -61,8 +61,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 case .pasteClipboard: self?.pasteToFrontmostApp()
                 case .openSnippetManager: self?.showSnippets()
                 case .run(let pluginID, let item): self?.run(item, of: pluginID, in: plugins)
-                // アプリ・フォルダ・OS の操作はプラグインの候補として渡すので、来ない。
-                case .openApplication, .openFolder, .perform: break
                 }
             },
             onOpenSettings: { [weak self] in self?.showSettings() })
