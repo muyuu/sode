@@ -46,6 +46,12 @@ swift test --package-path apps/macos/SodeCore
 swift test --package-path apps/macos/Sode
 ```
 
+プラグインのテストは、パッケージごとに実行する。バインディングは要らない。
+
+```bash
+swift test --package-path plugins/app/macos/AppPlugin
+```
+
 ## Windows
 
 次のものが要る。

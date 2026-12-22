@@ -5,9 +5,9 @@ import Foundation
 /// `applications` は、最後に `refresh()` で探したときのもの。入れたアプリや消したアプリは、
 /// 次の `refresh()` で反映される。
 @MainActor
-public final class InstalledApplications {
+final class InstalledApplications {
     /// 探す場所からアプリを探せなかった理由。
-    public enum FolderProblem: Equatable, Sendable {
+    enum FolderProblem: Equatable, Sendable {
         /// フォルダが無い。外付けのディスクが外れているときも、これになる。
         case notFound
 
@@ -29,14 +29,14 @@ public final class InstalledApplications {
     }
 
     /// 名前の順。
-    public private(set) var applications: [Application] = [] {
+    private(set) var applications: [Application] = [] {
         didSet {
             if applications != oldValue { onChange?() }
         }
     }
 
     /// `applications` が変わるたびに呼ばれる。
-    public var onChange: (() -> Void)?
+    var onChange: (() -> Void)?
 
     private let directories: @MainActor () -> [URL]
     private let scan: @Sendable (URL) async -> FolderScan
@@ -51,7 +51,7 @@ public final class InstalledApplications {
     /// 同じアプリが複数の場所にあるときは、先の場所のものを並べる。
     ///
     /// 作った直後の `applications` は空。`reload()` か `refresh()` を呼ぶ。
-    public convenience init(directories: @escaping @MainActor () -> [URL]) {
+    convenience init(directories: @escaping @MainActor () -> [URL]) {
         self.init(
             directories: directories,
             scan: { directory in await Task.detached { Self.scan(directory) }.value })
@@ -66,7 +66,7 @@ public final class InstalledApplications {
     }
 
     /// macOS がアプリを置く場所と、ユーザーがアプリを入れる場所。
-    public static var standardDirectories: [URL] {
+    static var standardDirectories: [URL] {
         [
             URL.homeDirectory.appending(path: "Applications", directoryHint: .isDirectory),
             URL(filePath: "/Applications", directoryHint: .isDirectory),
@@ -79,12 +79,12 @@ public final class InstalledApplications {
     }
 
     /// 最後に探したときに、`directory` から探せなかった理由。探せたときと、まだ探していないときは `nil`。
-    public func problem(with directory: URL) -> FolderProblem? {
+    func problem(with directory: URL) -> FolderProblem? {
         scans[directory]?.problem
     }
 
     /// アプリの探し直しを始める。終わるのを待たずに戻る。
-    public func reload() {
+    func reload() {
         Task { await refresh() }
     }
 
@@ -92,7 +92,7 @@ public final class InstalledApplications {
     ///
     /// 探すのはメインスレッドの外で行う。`applications` は、場所を 1 つ探し終えるごとに変わる。
     /// 探している間に呼ぶと、それが終わってから、もう一度だけ探し直す。
-    public func refresh() async {
+    func refresh() async {
         if let refreshing {
             needsAnotherScan = true
             await refreshing.value

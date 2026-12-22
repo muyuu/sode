@@ -67,11 +67,11 @@ final class KeywordCellView: RowCellView {
     }
 }
 
-/// アプリ・フォルダ・OS の操作・プラグインの候補の、アイコンと名前。種類を見分ける文字を添えることがある。
-final class ApplicationCellView: RowCellView {
+/// プラグインの候補の、アイコンと名前。種類を見分ける文字を添えることがある。
+final class ItemCellView: RowCellView {
     private let iconView = NSImageView()
     private let nameLabel = NSTextField(labelWithString: "")
-    private let kindLabel = NSTextField(labelWithString: "")
+    private let detailLabel = NSTextField(labelWithString: "")
 
     required init() {
         super.init()
@@ -82,11 +82,11 @@ final class ApplicationCellView: RowCellView {
         nameLabel.lineBreakMode = .byTruncatingTail
         nameLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        kindLabel.font = .systemFont(ofSize: 11)
-        kindLabel.setContentHuggingPriority(.required, for: .horizontal)
-        kindLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        detailLabel.font = .systemFont(ofSize: 11)
+        detailLabel.setContentHuggingPriority(.required, for: .horizontal)
+        detailLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
 
-        for view in [iconView, nameLabel, kindLabel] {
+        for view in [iconView, nameLabel, detailLabel] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
@@ -99,36 +99,11 @@ final class ApplicationCellView: RowCellView {
             nameLabel.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 8),
             nameLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
 
-            kindLabel.leadingAnchor.constraint(
+            detailLabel.leadingAnchor.constraint(
                 greaterThanOrEqualTo: nameLabel.trailingAnchor, constant: 8),
-            kindLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
-            kindLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
+            detailLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
+            detailLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
-    }
-
-    func show(_ application: LauncherApplication) {
-        show(
-            icon: NSWorkspace.shared.icon(forFile: application.id), name: application.name,
-            kind: nil)
-    }
-
-    func show(_ folder: LauncherFolder) {
-        show(icon: Self.icon(ofFolder: folder.path), name: folder.name, kind: "フォルダ")
-    }
-
-    func show(_ command: SystemCommand) {
-        let symbol =
-            switch command {
-            case .sleep: "moon"
-            case .lockScreen: "lock"
-            case .logOut: "rectangle.portrait.and.arrow.right"
-            case .restart: "arrow.clockwise"
-            case .shutDown: "power"
-            case .toggleMute: "speaker.slash"
-            }
-        show(
-            icon: NSImage(systemSymbolName: symbol, accessibilityDescription: nil),
-            name: command.name, kind: nil)
     }
 
     func show(_ item: LauncherItem) {
@@ -138,14 +113,10 @@ final class ApplicationCellView: RowCellView {
             case .folder(let path): Self.icon(ofFolder: path)
             case .symbol(let name): NSImage(systemSymbolName: name, accessibilityDescription: nil)
             }
-        show(icon: icon, name: item.name, kind: item.detail)
-    }
-
-    private func show(icon: NSImage?, name: String, kind: String?) {
         iconView.image = icon
-        nameLabel.stringValue = name
-        kindLabel.stringValue = kind ?? ""
-        kindLabel.isHidden = kind == nil
+        nameLabel.stringValue = item.name
+        detailLabel.stringValue = item.detail ?? ""
+        detailLabel.isHidden = item.detail == nil
 
         updateColors()
     }
@@ -160,8 +131,8 @@ final class ApplicationCellView: RowCellView {
     override func updateColors() {
         let color: NSColor = isSelected ? .alternateSelectedControlTextColor : .labelColor
         nameLabel.textColor = color
-        kindLabel.textColor = isSelected ? .alternateSelectedControlTextColor : .secondaryLabelColor
-        // アプリのアイコンは色を持つので変わらない。記号のアイコンだけが、文字と同じ色になる。
+        detailLabel.textColor = isSelected ? .alternateSelectedControlTextColor : .secondaryLabelColor
+        // ファイルのアイコンは色を持つので変わらない。記号のアイコンだけが、文字と同じ色になる。
         iconView.contentTintColor = color
     }
 }

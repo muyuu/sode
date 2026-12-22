@@ -1,33 +1,25 @@
 import Foundation
-import SodeCore
+import SodePlugin
 
 /// ランチャーから開くフォルダとして、ユーザーが登録したもの。
 @MainActor
-public final class OpenFolders {
-    private static let key = "openFolders"
+final class OpenFolders {
+    private static let key = "folders"
 
-    private let storage: any PreferenceStorage
+    private let settings: any PluginSettings
 
     /// 登録した順。今は無いフォルダも入っている。
-    public private(set) var folders: [URL]
+    private(set) var folders: [URL]
 
     /// `folders` が変わった後に呼ばれる。
-    public var onChange: (() -> Void)?
+    var onChange: (() -> Void)?
 
-    /// ランチャーに渡す形。名前は Finder に出る名前で、言語の設定によって変わる。
-    public var launcherFolders: [LauncherFolder] {
-        folders.map { folder in
-            LauncherFolder(
-                path: folder.path, name: FileManager.default.displayName(atPath: folder.path))
-        }
-    }
-
-    /// `storage` に保存してあるフォルダで作る。保存していないときと、読めない値のときは、`defaults` を
+    /// `settings` に保存してあるフォルダで作る。保存していないときと、読めない値のときは、`defaults` を
     /// 登録してあるものとして扱う。空の登録を保存したときは、空のまま。
-    public init(storage: any PreferenceStorage, defaults: [URL]) {
-        self.storage = storage
+    init(settings: any PluginSettings, defaults: [URL]) {
+        self.settings = settings
 
-        if let paths = storage.object(forKey: Self.key) as? [String] {
+        if let paths = settings.load([String].self, for: Self.key) {
             folders = paths.map { URL(filePath: $0, directoryHint: .isDirectory) }
         } else {
             folders = defaults.map(Self.normalize)
@@ -35,7 +27,7 @@ public final class OpenFolders {
     }
 
     /// `folder` を末尾に登録して、保存する。もう登録してあるときは何もしない。
-    public func add(_ folder: URL) {
+    func add(_ folder: URL) {
         let normalized = Self.normalize(folder)
         guard !folders.contains(normalized) else { return }
 
@@ -44,7 +36,7 @@ public final class OpenFolders {
     }
 
     /// `folders` にあるフォルダの登録を外して、保存する。フォルダそのものには手を加えない。
-    public func remove(_ folder: URL) {
+    func remove(_ folder: URL) {
         guard folders.contains(folder) else { return }
 
         folders.removeAll { $0 == folder }
@@ -52,7 +44,7 @@ public final class OpenFolders {
     }
 
     private func save() {
-        storage.set(folders.map(\.path), forKey: Self.key)
+        settings.save(folders.map(\.path), for: Self.key)
         onChange?()
     }
 
@@ -62,7 +54,7 @@ public final class OpenFolders {
 }
 
 /// フォルダを開けない理由のうち、開く前に分かるもの。
-public enum FolderProblem: Equatable, Sendable {
+enum FolderProblem: Equatable, Sendable {
     /// その場所に何も無い。外付けのディスクが外れているときも、これになる。
     case notFound
 
@@ -72,7 +64,7 @@ public enum FolderProblem: Equatable, Sendable {
     /// `folder` を開けない理由。開けそうなときは `nil`。リンクは、その先で見る。
     ///
     /// ネットワークのディスクでは、答えが返るまで時間がかかることがある。
-    public static func check(_ folder: URL) -> FolderProblem? {
+    static func check(_ folder: URL) -> FolderProblem? {
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: folder.path, isDirectory: &isDirectory) else {
             return .notFound

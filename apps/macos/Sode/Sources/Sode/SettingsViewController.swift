@@ -1,27 +1,5 @@
 import AppKit
-
-/// 設定の項目。サイドバーに、この順に並ぶ。
-enum SettingsPane: String, CaseIterable {
-    case general
-    case applications
-    case folders
-
-    var title: String {
-        switch self {
-        case .general: "一般"
-        case .applications: "アプリ"
-        case .folders: "フォルダ"
-        }
-    }
-
-    fileprivate var symbolName: String {
-        switch self {
-        case .general: "gearshape"
-        case .applications: "square.grid.2x2"
-        case .folders: "folder"
-        }
-    }
-}
+import SodePlugin
 
 /// 設定のウインドウの中身。左のサイドバーで項目を選び、右にその項目の設定を出す。
 ///
@@ -30,23 +8,57 @@ enum SettingsPane: String, CaseIterable {
 final class SettingsViewController: NSSplitViewController {
     private static let selectedPaneKey = "SettingsPane"
 
+    private struct Pane {
+        /// 選んだ項目を覚えておくための値。
+        let id: String
+
+        let title: String
+        let symbolName: String
+        let sections: [NSView]
+    }
+
+    /// サイドバーの 1 行。
+    private enum SidebarRow {
+        case header(String)
+        case pane(Pane)
+
+        var pane: Pane? {
+            if case .pane(let pane) = self { pane } else { nil }
+        }
+    }
+
     private let defaults: UserDefaults
     private let sidebarTable = NSTableView()
-    private var paneViews: [SettingsPane: NSView] = [:]
+    private let rows: [SidebarRow]
+    private var paneViews: [String: NSView] = [:]
 
-    /// `sections` は、項目ごとに、上から並べる設定のビューを返す。
-    init(defaults: UserDefaults = .standard, sections: (SettingsPane) -> [NSView]) {
+    /// `general` は、「一般」の項目に、上から並べる設定のビュー。
+    /// `plugins` のうち設定のあるものは、「プラグイン」の見出しの下に、1 つずつ項目になる。
+    init(defaults: UserDefaults = .standard, general: [NSView], plugins: [any Plugin]) {
         self.defaults = defaults
+
+        let generalPane = Pane(
+            id: "general", title: "一般", symbolName: "gearshape", sections: general)
+        let pluginPanes = plugins.compactMap { plugin in
+            plugin.makeSettingsView().map { view in
+                Pane(
+                    id: "plugin.\(plugin.id)", title: plugin.title,
+                    symbolName: "puzzlepiece.extension", sections: [view])
+            }
+        }
+        rows =
+            [.pane(generalPane)]
+            + (pluginPanes.isEmpty ? [] : [.header("プラグイン")] + pluginPanes.map(SidebarRow.pane))
 
         super.init(nibName: nil, bundle: nil)
 
         let sidebar = NSSplitViewItem(sidebarWithViewController: makeSidebar())
         sidebar.canCollapse = false
         addSplitViewItem(sidebar)
-        addSplitViewItem(NSSplitViewItem(viewController: makeDetail(sections: sections)))
+        addSplitViewItem(NSSplitViewItem(viewController: makeDetail()))
 
-        let saved = defaults.string(forKey: Self.selectedPaneKey).flatMap(SettingsPane.init)
-        select(saved ?? .general)
+        let saved = defaults.string(forKey: Self.selectedPaneKey)
+        select(rows.firstIndex { $0.pane?.id == saved } ?? 0)
     }
 
     @available(*, unavailable)
@@ -61,6 +73,7 @@ final class SettingsViewController: NSSplitViewController {
         sidebarTable.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
         sidebarTable.headerView = nil
         sidebarTable.style = .sourceList
+        sidebarTable.floatsGroupRows = false
         sidebarTable.dataSource = self
         sidebarTable.delegate = self
 
@@ -75,11 +88,11 @@ final class SettingsViewController: NSSplitViewController {
         return controller
     }
 
-    private func makeDetail(sections: (SettingsPane) -> [NSView]) -> NSViewController {
+    private func makeDetail() -> NSViewController {
         let container = NSView()
 
-        for pane in SettingsPane.allCases {
-            let column = makeColumn(sections(pane))
+        for pane in rows.compactMap(\.pane) {
+            let column = makeColumn(pane.sections)
             column.translatesAutoresizingMaskIntoConstraints = false
             container.addSubview(column)
 
@@ -93,7 +106,7 @@ final class SettingsViewController: NSSplitViewController {
                     lessThanOrEqualTo: container.bottomAnchor, constant: -20),
             ])
 
-            paneViews[pane] = column
+            paneViews[pane.id] = column
         }
 
         container.widthAnchor.constraint(equalToConstant: 520).isActive = true
@@ -125,24 +138,30 @@ final class SettingsViewController: NSSplitViewController {
         return column
     }
 
-    private func select(_ pane: SettingsPane) {
-        let row = SettingsPane.allCases.firstIndex(of: pane) ?? 0
+    /// `row` の項目を出す。見出しの行のときは何もしない。
+    private func select(_ row: Int) {
+        guard let pane = rows[row].pane else { return }
+
         if sidebarTable.selectedRow != row {
             sidebarTable.selectRowIndexes([row], byExtendingSelection: false)
         }
 
         // 隠すだけで、ウインドウから外さない。設定のビューは、ウインドウが前面になるたびに表示を合わせる。
-        for (each, view) in paneViews {
-            view.isHidden = each != pane
+        for (id, view) in paneViews {
+            view.isHidden = id != pane.id
         }
 
-        defaults.set(pane.rawValue, forKey: Self.selectedPaneKey)
+        defaults.set(pane.id, forKey: Self.selectedPaneKey)
     }
 }
 
 extension SettingsViewController: NSTableViewDataSource, NSTableViewDelegate {
     func numberOfRows(in tableView: NSTableView) -> Int {
-        SettingsPane.allCases.count
+        rows.count
+    }
+
+    func tableView(_ tableView: NSTableView, isGroupRow row: Int) -> Bool {
+        rows[row].pane == nil
     }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int)
@@ -151,28 +170,32 @@ extension SettingsViewController: NSTableViewDataSource, NSTableViewDelegate {
         let cell =
             tableView.makeView(withIdentifier: SidebarCell.identifier, owner: nil) as? SidebarCell
             ?? SidebarCell()
-        cell.show(SettingsPane.allCases[row])
+        switch rows[row] {
+        case .header(let title): cell.show(title: title, symbolName: nil)
+        case .pane(let pane): cell.show(title: pane.title, symbolName: pane.symbolName)
+        }
 
         return cell
     }
 
-    /// どれかの項目を、いつも選んでおく。
+    /// どれかの項目を、いつも選んでおく。見出しは選べない。
     func tableView(
         _ tableView: NSTableView,
         selectionIndexesForProposedSelection proposedSelectionIndexes: IndexSet
     ) -> IndexSet {
-        proposedSelectionIndexes.isEmpty ? tableView.selectedRowIndexes : proposedSelectionIndexes
+        let panes = proposedSelectionIndexes.filteredIndexSet { rows[$0].pane != nil }
+        return panes.isEmpty ? tableView.selectedRowIndexes : panes
     }
 
     func tableViewSelectionDidChange(_ notification: Notification) {
         let row = sidebarTable.selectedRow
-        guard SettingsPane.allCases.indices.contains(row) else { return }
+        guard rows.indices.contains(row) else { return }
 
-        select(SettingsPane.allCases[row])
+        select(row)
     }
 }
 
-/// サイドバーの 1 行。項目の印と名前を見せる。
+/// サイドバーの 1 行。項目の印と名前か、見出しを見せる。
 private final class SidebarCell: NSTableCellView {
     static let identifier = NSUserInterfaceItemIdentifier("pane")
 
@@ -204,9 +227,12 @@ private final class SidebarCell: NSTableCellView {
         fatalError("コードで作る")
     }
 
-    func show(_ pane: SettingsPane) {
-        imageView?.image = NSImage(
-            systemSymbolName: pane.symbolName, accessibilityDescription: nil)
-        textField?.stringValue = pane.title
+    /// `symbolName` が `nil` のときは、名前だけを見せる。
+    func show(title: String, symbolName: String?) {
+        imageView?.image = symbolName.flatMap {
+            NSImage(systemSymbolName: $0, accessibilityDescription: nil)
+        }
+        imageView?.isHidden = symbolName == nil
+        textField?.stringValue = title
     }
 }

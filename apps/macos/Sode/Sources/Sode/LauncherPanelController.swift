@@ -6,7 +6,7 @@ import SodeKit
 @MainActor
 final class LauncherPanelController: NSObject {
     private let launcher: Launcher
-    private let applications: InstalledApplications
+    private let plugins: PluginRegistry
     private let thumbnails: ImageThumbnails
     private let onFinish: (LauncherAction) -> Void
     private let onOpenSettings: () -> Void
@@ -30,7 +30,7 @@ final class LauncherPanelController: NSObject {
     private var outsideClickMonitor: Any?
     private let asciiInput = ASCIIInput()
 
-    /// 出すたびに、`applications` の探し直しを始める。
+    /// 出すたびに、その前に `plugins` に伝える。
     ///
     /// 履歴の画像の項目には、`history` から読んだ縮小した画像を見せる。
     ///
@@ -38,11 +38,11 @@ final class LauncherPanelController: NSObject {
     ///
     /// `onOpenSettings` は、⌘, が押されたときに、パネルが閉じた後に呼ばれる。
     init(
-        launcher: Launcher, applications: InstalledApplications, history: History,
+        launcher: Launcher, plugins: PluginRegistry, history: History,
         onFinish: @escaping (LauncherAction) -> Void, onOpenSettings: @escaping () -> Void
     ) {
         self.launcher = launcher
-        self.applications = applications
+        self.plugins = plugins
         self.thumbnails = ImageThumbnails(
             history: history, fittingPixels: ImageCellView.thumbnailPixels)
         self.onFinish = onFinish
@@ -68,8 +68,7 @@ final class LauncherPanelController: NSObject {
 
     /// 最初の状態で出す。前面のアプリは前面のままにする。
     func show() {
-        // 入れたばかりのアプリは、打ち終える頃には並ぶ。出すのを探し終わるまで待たせない。
-        applications.reload()
+        plugins.launcherWillOpen()
         launcher.open()
         searchField.stringValue = launcher.state().query
         render()
@@ -450,25 +449,14 @@ extension LauncherPanelController: NSTableViewDataSource, NSTableViewDelegate {
             cell.show(keyword, title: Self.title(of: keyword.mode))
             return cell
 
-        case .application(let application):
-            let cell: ApplicationCellView = reusableCell(in: tableView)
-            cell.show(application)
-            return cell
-
-        case .folder(let folder):
-            let cell: ApplicationCellView = reusableCell(in: tableView)
-            cell.show(folder)
-            return cell
-
-        case .command(let command):
-            let cell: ApplicationCellView = reusableCell(in: tableView)
-            cell.show(command)
-            return cell
-
         case .item(_, let item):
-            let cell: ApplicationCellView = reusableCell(in: tableView)
+            let cell: ItemCellView = reusableCell(in: tableView)
             cell.show(item)
             return cell
+
+        // アプリ・フォルダ・OS の操作はプラグインの候補として渡すので、並ばない。
+        case .application, .folder, .command:
+            return nil
 
         case .historyEntry(let entry):
             switch entry.content {

@@ -31,6 +31,12 @@ jobs:
 
       - run: swift test --package-path apps/macos/Sode
 
+      - name: プラグインのテスト
+        run: |
+          for package in plugins/*/macos/*/; do
+            swift test --package-path "$package"
+          done
+
       - run: apps/macos/build-app.sh
 
       - run: apps/macos/test-install-app.sh
