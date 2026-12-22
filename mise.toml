@@ -1,0 +1,4 @@
+[tasks.dev]
+description = "ビルドして起動する。動いている sode は終了する"
+run = "apps/macos/dev.sh"
+run_windows = 'powershell -ExecutionPolicy Bypass -File apps\windows\dev.ps1'

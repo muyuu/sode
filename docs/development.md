@@ -2,6 +2,18 @@
 
 コマンドは、リポのルートで実行する。
 
+## 手元で動かす
+
+[mise](https://mise.jdx.dev) と、下の OS ごとのものが要る。macOS でも Windows でも、次でビルドして起動する。動いている sode は、終了してから入れ替わる。
+
+```bash
+mise run dev
+```
+
+- 初めて実行するときは、先に `mise trust` で、このリポの `mise.toml` を許可する。
+- macOS では、`/Applications` に入れたアプリは変えない。元に戻すには、起動したものを終了してから、`/Applications` の sode を開く。Xcode が `/Applications/Xcode.app` にあれば、`DEVELOPER_DIR` の指定は要らない。
+- Windows では、スニペットの管理か設定のウインドウが開いていると、終了せずに止まる。閉じてから、もう一度実行する。
+
 ## コア
 
 ```bash
@@ -20,21 +32,11 @@ apps/macos/install-app.sh
 
 入れ替えてもアクセシビリティの許可が外れないようにするには、[許可を保つ](guide/macos.md#許可を保つ)のとおりに証明書を指定する。
 
-`/Applications` に入れずに起動するには、次を順に実行する。
+テストは、バインディングを生成した後に実行する。生成は `mise run dev` か、次で行う。
 
 ```bash
 apps/macos/generate-bindings.sh
 ```
-
-```bash
-apps/macos/build-app.sh
-```
-
-```bash
-open apps/macos/build/Sode.app
-```
-
-テストは、バインディングを生成した後に実行する。
 
 ```bash
 swift test --package-path apps/macos/SodeCore
@@ -53,14 +55,10 @@ swift test --package-path apps/macos/Sode
 - Visual Studio か Build Tools for Visual Studio の「C++ によるデスクトップ開発」
 - [.NET SDK](https://dotnet.microsoft.com/download) 10
 
-ビルドして起動する。初回のビルドは数分かかる。
+起動せずにビルドだけするには、次を実行する。初回のビルドは数分かかる。
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File apps\windows\build.ps1
-```
-
-```powershell
-apps\windows\build\Sode.exe
 ```
 
 テストは、ビルドした後に実行する。
