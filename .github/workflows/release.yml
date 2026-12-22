@@ -29,3 +29,24 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+
+  # Apple シリコンのマシンは、割り当てられるまで待たされることがある。公開を止めないよう、後から確かめる。
+  launch-macos:
+    needs: release
+    runs-on: macos-latest
+    timeout-minutes: 10 # 理由は macos.yml と同じ。
+
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: macos
+
+      - name: 公開したアプリが起動することを確かめる
+        run: |
+          ditto -x -k Sode-macos-arm64.zip "$RUNNER_TEMP/app"
+
+          "$RUNNER_TEMP/app/Sode.app/Contents/MacOS/Sode" &
+          sleep 10
+          kill -0 $!
+          test -f "$HOME/Library/Application Support/sode/history.db"
+          kill $!

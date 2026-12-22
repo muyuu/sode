@@ -22,6 +22,8 @@ jobs:
     if: needs.changes.outputs.version-only != 'true'
     # arm64 の macOS は、GitHub のマシンが足りず、割り当てられないまま取り消されることがある。
     runs-on: macos-26-intel
+    # 途中で固まることがあり、指定しないと 6 時間待つ。依存のキャッシュが無い回でも、20 分ほどで終わる。
+    timeout-minutes: 25
 
     steps:
       - uses: actions/checkout@v7

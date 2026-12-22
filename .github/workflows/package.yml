@@ -1,6 +1,6 @@
 name: Package
 
-# 配布するファイルを作り、それだけで起動することを確かめる。
+# 配布するファイルを作り、中身を確かめる。Windows は、それだけで起動することも確かめる。
 on:
   workflow_dispatch:
   workflow_call:
@@ -53,7 +53,12 @@ jobs:
 
   macos:
     needs: [version, notices]
-    runs-on: macos-latest
+    # Apple シリコンのマシンは、足りずに割り当てられないことがある。Apple シリコン向けのアプリは Intel では
+    # 動かないので、起動は release.yml が公開の後に確かめる。
+    runs-on: macos-26-intel
+    timeout-minutes: 25 # 理由は macos.yml と同じ。
+    env:
+      SODE_ARCH: arm64
 
     steps:
       - uses: actions/checkout@v7
@@ -62,6 +67,8 @@ jobs:
         with:
           name: notices
           path: ${{ runner.temp }}/notices
+
+      - run: rustup target add aarch64-apple-darwin
 
       - run: apps/macos/generate-bindings.sh
 
@@ -72,7 +79,7 @@ jobs:
       # zip コマンドと違い、ditto は署名に要る情報を落とさない。
       - run: ditto -c -k --keepParent apps/macos/build/Sode.app Sode-macos-arm64.zip
 
-      - name: 展開したアプリが起動することを確かめる
+      - name: 展開したアプリの中身を確かめる
         run: |
           ditto -x -k Sode-macos-arm64.zip "$RUNNER_TEMP/app"
           app="$RUNNER_TEMP/app/Sode.app"
@@ -88,12 +95,6 @@ jobs:
           else
             [[ "$version" == *（ローカル\ *）* ]]
           fi
-
-          "$app/Contents/MacOS/Sode" &
-          sleep 10
-          kill -0 $!
-          test -f "$HOME/Library/Application Support/sode/history.db"
-          kill $!
 
       - uses: actions/upload-artifact@v7
         with:
