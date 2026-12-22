@@ -107,11 +107,14 @@ jobs:
 
       - run: powershell -ExecutionPolicy Bypass -File apps\windows\publish.ps1
 
-      - name: 1 つのファイルだけで起動することを確かめる
+      - run: Compress-Archive -Path apps\windows\publish\* -DestinationPath Sode-windows-x64.zip
+
+      - name: 展開した 1 つのファイルだけで起動することを確かめる
         run: |
-          $files = @(Get-ChildItem -Recurse -File apps\windows\publish)
-          if ($files.Count -ne 1) {
-            throw "Sode.exe のほかにもファイルがある: $($files.Name -join ', ')"
+          Expand-Archive Sode-windows-x64.zip "$env:RUNNER_TEMP\app"
+          $files = @(Get-ChildItem -Recurse -File "$env:RUNNER_TEMP\app")
+          if (($files.Name -join ', ') -ne 'Sode.exe') {
+            throw "zip の中身が Sode.exe だけではない: $($files.Name -join ', ')"
           }
 
           # このランナーには Visual C++ のランタイムが入っているので、起動するだけでは気付けない。
@@ -120,7 +123,7 @@ jobs:
             throw 'コアの DLL が、Visual C++ のランタイムを別に要求する'
           }
 
-          $exe = Copy-Item $files[0] "$env:RUNNER_TEMP\Sode-windows-x64.exe" -PassThru
+          $exe = $files[0]
           "{0}: {1:N0} MB、版 {2}" -f $exe.Name, ($exe.Length / 1MB), $exe.VersionInfo.ProductVersion
 
           $process = Start-Process $exe -PassThru
@@ -136,5 +139,5 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: windows
-          path: ${{ runner.temp }}/Sode-windows-x64.exe
+          path: Sode-windows-x64.zip
           if-no-files-found: error

@@ -31,8 +31,8 @@ Apple シリコンの Mac で、macOS 13 以降で動く。
 
 64 ビット（x64）の Windows 10 / 11 向け。
 
-1. [Sode-windows-x64.exe](https://github.com/muyuu/sode/releases/latest/download/Sode-windows-x64.exe) をダウンロードして、決まったフォルダに置く。ほかに入れるものは無い。
-2. 開く。「Windows によって PC が保護されました」と出たら、「詳細情報」>「実行」を押す。署名の無いアプリなので出る。
+1. [Sode-windows-x64.zip](https://github.com/muyuu/sode/releases/latest/download/Sode-windows-x64.zip) をダウンロードして展開し、`Sode.exe` を決まったフォルダに置く。ほかに入れるものは無い。
+2. `Sode.exe` を開く。「Windows によって PC が保護されました」と出たら、「詳細情報」>「実行」を押す。署名の無いアプリなので出る。
 3. タスクバーの通知領域に、アイコンが出る。
 
 [Windows 版の使い方](docs/guide/windows.md)に、操作と設定、新しい版への入れ替え方、消し方がある。

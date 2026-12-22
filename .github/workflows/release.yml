@@ -25,7 +25,7 @@ jobs:
       - run: |
           gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes \
             --notes "入れ方は [README](https://github.com/$GITHUB_REPOSITORY#readme) にある。" \
-            Sode-macos-arm64.zip Sode-windows-x64.exe THIRD-PARTY-NOTICES.md
+            Sode-macos-arm64.zip Sode-windows-x64.zip THIRD-PARTY-NOTICES.md
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
