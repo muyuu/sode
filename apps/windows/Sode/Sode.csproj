@@ -38,6 +38,7 @@
     <ProjectReference Include="..\..\..\plugins\app\windows\AppPlugin\AppPlugin.csproj" />
     <ProjectReference Include="..\..\..\plugins\folder\windows\FolderPlugin\FolderPlugin.csproj" />
     <ProjectReference Include="..\..\..\plugins\system\windows\SystemPlugin\SystemPlugin.csproj" />
+    <ProjectReference Include="..\..\..\plugins\system-settings\windows\SystemSettingsPlugin\SystemSettingsPlugin.csproj" />
   </ItemGroup>
 
   <ItemGroup>
