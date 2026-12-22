@@ -229,6 +229,13 @@ internal sealed class LauncherWindow : Window
             return;
         }
 
+        if (LauncherRowKey.RowIndex(e.Key, Keyboard.Modifiers, e.IsRepeat) is { } index)
+        {
+            ConfirmRow(index);
+            e.Handled = true;
+            return;
+        }
+
         switch (e.Key)
         {
             case Key.Down:
@@ -279,9 +286,22 @@ internal sealed class LauncherWindow : Window
             return;
         }
 
+        ConfirmRow(index);
+        e.Handled = true;
+    }
+
+    /// <summary>
+    /// <paramref name="index"/> の位置の行を選んで確定する。行が無いときは何もしない。
+    /// </summary>
+    private void ConfirmRow(int index)
+    {
+        if (index >= _list.Items.Count)
+        {
+            return;
+        }
+
         _launcher.Select((uint)index);
         Confirm();
-        e.Handled = true;
     }
 
     private void Confirm()
