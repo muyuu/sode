@@ -11,7 +11,7 @@ const SCHEMA: Schema = Schema {
     migrations: &MIGRATIONS,
 };
 
-const MIGRATIONS: [&str; 1] = [
+const MIGRATIONS: [&str; 2] = [
     // score は opened_at の時点での値。
     "
     CREATE TABLE app_usage (
@@ -19,6 +19,11 @@ const MIGRATIONS: [&str; 1] = [
         score REAL NOT NULL,
         opened_at INTEGER NOT NULL
     );
+    ",
+    // app は「プラグインの id:候補の id」にする。版 1 では、アプリの識別子だけがこの形でない。
+    "
+    UPDATE app_usage SET app = 'app:' || app
+    WHERE app NOT LIKE 'folder:%' AND app NOT LIKE 'system:%';
     ",
 ];
 

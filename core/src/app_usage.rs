@@ -366,6 +366,38 @@ mod tests {
     }
 
     #[test]
+    fn 前の版のアプリの記録は_プラグインの_id_が付いて引き継がれる() {
+        let (dir, mut usage) = open_new();
+        let before = [
+            "/Applications/Notes.app",
+            r"shell:AppsFolder\Notes",
+            r"C:\Apps\Notes.exe",
+            "folder:/Users/someone/Notes",
+            "system:sleep",
+        ];
+        for id in before {
+            usage.record(id, day(0)).unwrap();
+        }
+        drop(usage);
+        tamper(&dir, "PRAGMA user_version = 1");
+
+        let migrated = AppUsage::open(store_path(&dir)).unwrap();
+
+        let mut ids: Vec<_> = migrated.scores.keys().map(String::as_str).collect();
+        ids.sort();
+        assert_eq!(
+            ids,
+            [
+                "app:/Applications/Notes.app",
+                r"app:C:\Apps\Notes.exe",
+                r"app:shell:AppsFolder\Notes",
+                "folder:/Users/someone/Notes",
+                "system:sleep",
+            ]
+        );
+    }
+
+    #[test]
     fn 保存先を読めないときは_開くのに失敗する() {
         let dir = tempfile::tempdir().unwrap();
 

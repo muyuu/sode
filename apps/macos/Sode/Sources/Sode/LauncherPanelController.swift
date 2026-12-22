@@ -465,6 +465,11 @@ extension LauncherPanelController: NSTableViewDataSource, NSTableViewDelegate {
             cell.show(command)
             return cell
 
+        case .item(_, let item):
+            let cell: ApplicationCellView = reusableCell(in: tableView)
+            cell.show(item)
+            return cell
+
         case .historyEntry(let entry):
             switch entry.content {
             case .text(let text):

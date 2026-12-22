@@ -51,6 +51,21 @@ import Testing
     #expect(launcher.confirm() == .finished(action: .openFolder(folder: downloads)))
 }
 
+@Test func ランチャーは_プラグインの候補を並べ_確定するとそのプラグインに実行させることになる() throws {
+    let store = try TemporaryStore()
+    let launcher = Launcher(
+        history: try History.open(path: store.path), snippets: nil, appUsage: nil)
+    let downloads = LauncherItem(
+        id: "/Users/someone/Downloads", name: "ダウンロード", otherNames: ["Downloads"],
+        detail: "フォルダ", icon: .folder(path: "/Users/someone/Downloads"))
+
+    launcher.setItems(pluginId: "folder", items: [downloads])
+    launcher.setQuery(query: "downl")
+
+    #expect(launcher.state().rows == [.item(pluginId: "folder", item: downloads)])
+    #expect(launcher.confirm() == .finished(action: .run(pluginId: "folder", item: downloads)))
+}
+
 @Test func ランチャーで無いファイルの項目を確定すると_理由が状態に入る() throws {
     let store = try TemporaryStore()
     let history = try History.open(path: store.path)

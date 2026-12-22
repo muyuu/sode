@@ -74,6 +74,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 case .pasteClipboard: self?.pasteToFrontmostApp()
                 case .openSnippetManager: self?.showSnippets()
                 case .perform(let command): self?.perform(command)
+                // 候補を渡すプラグインがまだ無いので、来ない。
+                case .run: break
                 }
             },
             onOpenSettings: { [weak self] in self?.showSettings() })
