@@ -158,6 +158,20 @@ public class LauncherWindowTests
     });
 
     [Fact]
+    public void 行の左に_確定する数字が_上から順に出る() => Run(() =>
+    {
+        using var fixture = new Fixture((history, _) =>
+        {
+            history.Add("a", DateTime.UtcNow);
+            history.Add("b", DateTime.UtcNow);
+        });
+
+        Assert.True(fixture.Shows("1"));
+        Assert.True(fixture.Shows("2"));
+        Assert.False(fixture.Shows("3"));
+    });
+
+    [Fact]
     public void 無いファイルを確定すると_閉じずに_無いことが出て_選択を動かすと消える() => Run(() =>
     {
         using var fixture = new Fixture((history, directory) =>

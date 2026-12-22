@@ -80,7 +80,9 @@ internal sealed class LauncherRowList : ListBox
 
         if (element is ListBoxItem container && item is LauncherRow row)
         {
-            container.Content = Present(row, container);
+            container.Content = WithKey(
+                LauncherRowKey.Label(ItemContainerGenerator.IndexFromContainer(container)),
+                Present(row, container));
             container.Padding = new Thickness(12, 6, 12, 6);
             container.Focusable = false;
         }
@@ -116,6 +118,42 @@ internal sealed class LauncherRowList : ListBox
         LauncherRow.Item item => PresentItem(item.ItemValue),
         _ => throw new ArgumentOutOfRangeException(nameof(row)),
     };
+
+    /// <summary>
+    /// <paramref name="content"/> の左に、行を確定する数字を出す。<c>null</c> の行では、幅だけを空ける。
+    /// </summary>
+    private static UIElement WithKey(string? key, UIElement content)
+    {
+        var digit = new TextBlock
+        {
+            Text = key ?? "",
+            FontSize = 11,
+            FontWeight = FontWeights.SemiBold,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        var box = new Border
+        {
+            Width = 18,
+            Height = 18,
+            CornerRadius = new CornerRadius(4),
+            Margin = new Thickness(0, 0, 8, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Visibility = key is null ? Visibility.Hidden : Visibility.Visible,
+            Child = digit,
+        };
+
+        // 数字を、背景の色で抜く。
+        box.SetResourceReference(Border.BackgroundProperty, ThemeBrush.QuietText);
+        digit.SetResourceReference(TextBlock.ForegroundProperty, ThemeBrush.Background);
+
+        var panel = new DockPanel();
+        DockPanel.SetDock(box, Dock.Left);
+        panel.Children.Add(box);
+        panel.Children.Add(content);
+
+        return panel;
+    }
 
     private static UIElement PresentKeyword(LauncherKeyword keyword)
     {

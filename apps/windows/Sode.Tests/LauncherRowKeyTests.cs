@@ -24,4 +24,11 @@ public class LauncherRowKeyTests
     [Fact]
     public void 押し続けて繰り返されたキーでは_行を指さない() =>
         Assert.Null(LauncherRowKey.RowIndex(Key.D1, ModifierKeys.Control, isRepeat: true));
+
+    [Theory]
+    [InlineData(0, "1")]
+    [InlineData(8, "9")]
+    [InlineData(9, null)]
+    public void 行に添える数字は_1_から_9_で_10_行目からは無い(int index, string? label) =>
+        Assert.Equal(label, LauncherRowKey.Label(index));
 }
