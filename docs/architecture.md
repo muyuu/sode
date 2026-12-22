@@ -133,7 +133,7 @@ sode は、OS に依存しないコアと、OS ごとのアプリで構成する
 
 #### 最初の状態
 
-- アプリ・フォルダ・OS の操作は、プラグインの候補として並ぶ。
+- アプリ・フォルダ・OS の操作・OS の設定の項目は、プラグインの候補として並ぶ。
 - 式の結果の行には、式と結果を並べる。丸めた結果は、`=` の代わりに `≈` を付ける。
 
 #### プラグイン
@@ -156,11 +156,12 @@ sode は、OS に依存しないコアと、OS ごとのアプリで構成する
 | `app` | `plugins/app/macos/AppPlugin` | この Mac に入っているアプリ |
 | `folder` | `plugins/folder/macos/FolderPlugin` | 登録したフォルダ |
 | `system` | `plugins/system/macos/SystemPlugin` | OS の操作 |
+| `system-settings` | `plugins/system-settings/macos/SystemSettingsPlugin` | 「システム設定」の項目 |
 
 #### アプリの一覧
 
 - `AppPlugin` の `InstalledApplications` が持つ。一覧が変わるたびに、候補を渡し直す。
-- 候補の識別子は、バンドルの場所のパス。ほかの名前は、ファイル名とバンドルに書かれた名前。
+- 候補の識別子は、バンドルの場所のパス。ほかの名前は、ファイル名とバンドルに書かれた名前。「システム設定」のように、それだけでは足りないアプリの呼び名は、`KnownApplicationNames` がバンドル ID ごとに持つ。
 - 確定すると、そのアプリを起動する。起動済みなら前面に出す。開けないときは、理由を表示する。
 - 探す場所は、標準の場所（`~/Applications`・`/Applications`・`/System/Applications`・`/System/Library/CoreServices/Applications`）とユーザーが登録したフォルダの、それぞれの 2 階層下までのフォルダ。それに Finder。
 - アプリの中と、アプリでないパッケージの中は探さない。写真のライブラリのようなパッケージの中を読むと、macOS がユーザーに許可を尋ねる。
@@ -199,6 +200,13 @@ sode は、OS に依存しないコアと、OS ごとのアプリで構成する
 - 開くのは `FolderPlugin` の `FolderOpener` だけで、Finder に頼む（`NSWorkspace.open`）。
   - 開く前に、その場所にあるのがフォルダかを、`FolderProblem` で確かめる。フォルダでないものを渡すと、それを開くアプリが起動するため。
   - 無いとき、フォルダでないとき、Finder が開けなかったときは、理由を表示する。
+
+#### OS の設定の項目
+
+- 項目は `SystemSettingsPlugin` の `SystemSettingsPane` が、固定の表で持つ。識別子は、項目を表示する拡張のバンドル ID。見せる名前は日本語で、ほかの名前に英語の名前を入れる。
+- 項目の名前に「設定」や「settings」は入れない。設定アプリを探したときに、すべての項目が並ぶため。設定アプリそのものは、[アプリの一覧](#アプリの一覧)に並ぶ。
+- 一覧では、歯車の記号と名前に、アプリと見分けるための「システム設定」を添える。
+- `x-apple.systempreferences:<識別子>` で開く。「システム設定」を起動できないときは、理由を表示する。項目がその macOS に無いことは、OS が知らせないので分からない。
 
 #### 履歴の一覧
 

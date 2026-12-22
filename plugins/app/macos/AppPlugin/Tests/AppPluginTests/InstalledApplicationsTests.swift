@@ -134,6 +134,31 @@ private final class HeldScans {
     #expect(Set(found[1].otherNames) == ["Zoom", "Zoom Workplace"])
 }
 
+@Test func システム設定は_ほかの呼び名でも見つかる() throws {
+    let places = try Places()
+    try places.makeApp(
+        "Applications/System Settings.app",
+        info: ["CFBundleIdentifier": "com.apple.systempreferences"])
+
+    let found = places.scan("Applications")
+
+    #expect(found.count == 1)
+    let names = Set(([found[0].name] + found[0].otherNames).map { $0.lowercased() })
+    #expect(
+        names.isSuperset(of: [
+            "設定", "環境設定", "システム設定", "settings", "system settings", "preferences",
+            "system preferences", "prefs",
+        ]))
+}
+
+@Test func 呼び名を決めていないアプリには_名前を足さない() throws {
+    let places = try Places()
+    try places.makeApp(
+        "Applications/Plain.app", info: ["CFBundleIdentifier": "com.example.plain"])
+
+    #expect(places.scan("Applications").map(\.otherNames) == [[]])
+}
+
 @Test func リンクで置かれたアプリも見つけ_同じアプリは_1_つにまとめる() throws {
     let places = try Places()
     let real = try places.makeApp("Cryptex/Safari.app")
