@@ -34,6 +34,7 @@ jobs:
   launch-macos:
     needs: release
     runs-on: macos-latest
+    timeout-minutes: 10 # 理由は macos.yml と同じ。
 
     steps:
       - uses: actions/download-artifact@v8

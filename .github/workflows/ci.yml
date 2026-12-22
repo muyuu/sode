@@ -27,6 +27,7 @@ jobs:
         os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-26-intel", "windows-latest"]') }}
 
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20 # 理由は macos.yml と同じ。
 
     steps:
       - uses: actions/checkout@v7

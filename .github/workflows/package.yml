@@ -56,6 +56,7 @@ jobs:
     # Apple シリコンのマシンは、足りずに割り当てられないことがある。Apple シリコン向けのアプリは Intel では
     # 動かないので、起動は release.yml が公開の後に確かめる。
     runs-on: macos-26-intel
+    timeout-minutes: 25 # 理由は macos.yml と同じ。
     env:
       SODE_ARCH: arm64
 
