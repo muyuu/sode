@@ -23,7 +23,8 @@ jobs:
       fail-fast: false
       matrix:
         # macOS と Windows の CI は時間がかかるので、PR では Linux だけで実行する。
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest", "windows-latest"]') }}
+        # macOS を Intel にする理由は、macos.yml と同じ。
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-26-intel", "windows-latest"]') }}
 
     runs-on: ${{ matrix.os }}
 
