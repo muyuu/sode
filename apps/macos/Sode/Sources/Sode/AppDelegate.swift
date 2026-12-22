@@ -91,7 +91,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         hotKeySetting: hotKeySetting, layout: CurrentKeyboardLayout()),
                     LaunchAtLoginView(launchAtLogin: LaunchAtLogin(item: MainAppLoginItem())),
                 ],
-                plugins: plugins.plugins))
+                plugins: plugins.plugins,
+                version: Bundle.main.object(forInfoDictionaryKey: "SodeDisplayVersion")
+                    as? String ?? ""))
 
         NSApp.mainMenu = makeMainMenu()
         statusItem = makeStatusItem()

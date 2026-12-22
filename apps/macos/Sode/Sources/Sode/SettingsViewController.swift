@@ -28,14 +28,20 @@ final class SettingsViewController: NSSplitViewController {
     }
 
     private let defaults: UserDefaults
+    private let version: String
     private let sidebarTable = NSTableView()
     private let rows: [SidebarRow]
     private var paneViews: [String: NSView] = [:]
 
     /// `general` は、「一般」の項目に、上から並べる設定のビュー。
     /// `plugins` のうち設定のあるものは、「プラグイン」の見出しの下に、1 つずつ項目になる。
-    init(defaults: UserDefaults = .standard, general: [NSView], plugins: [any Plugin]) {
+    /// `version` は、どの項目でも右下に出す、動いている sode の版。
+    init(
+        defaults: UserDefaults = .standard, general: [NSView], plugins: [any Plugin],
+        version: String
+    ) {
         self.defaults = defaults
+        self.version = version
 
         let generalPane = Pane(
             id: "general", title: "一般", symbolName: "gearshape", sections: general)
@@ -91,6 +97,22 @@ final class SettingsViewController: NSSplitViewController {
     private func makeDetail() -> NSViewController {
         let container = NSView()
 
+        let versionLabel = NSTextField(labelWithString: version)
+        versionLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        versionLabel.textColor = .secondaryLabelColor
+        // 不具合の報告に貼れるようにする。
+        versionLabel.isSelectable = true
+        versionLabel.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(versionLabel)
+
+        NSLayoutConstraint.activate([
+            versionLabel.leadingAnchor.constraint(
+                greaterThanOrEqualTo: container.leadingAnchor, constant: 20),
+            versionLabel.trailingAnchor.constraint(
+                equalTo: container.trailingAnchor, constant: -20),
+            versionLabel.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -12),
+        ])
+
         for pane in rows.compactMap(\.pane) {
             let column = makeColumn(pane.sections)
             column.translatesAutoresizingMaskIntoConstraints = false
@@ -103,7 +125,7 @@ final class SettingsViewController: NSSplitViewController {
                 column.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 20),
                 column.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -20),
                 column.bottomAnchor.constraint(
-                    lessThanOrEqualTo: container.bottomAnchor, constant: -20),
+                    lessThanOrEqualTo: versionLabel.topAnchor, constant: -12),
             ])
 
             paneViews[pane.id] = column

@@ -7,6 +7,7 @@
 #                             同じ証明書で署名した版どうしは、アクセシビリティの許可を引き継ぐ。
 #   SODE_THIRD_PARTY_NOTICES  アプリに入れる、含むソフトウェアのライセンス表記のファイル。
 #                             配布するときに指定する。無いときは入れない。
+#   SODE_RELEASE              配布版のビルドで 1 にする。display-version.sh を参照。
 
 set -eu
 
@@ -32,6 +33,8 @@ cp "$package/Resources/"* "$app/Contents/Resources/"
 cp "$package/Info.plist" "$app/Contents/Info.plist"
 plutil -replace CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
 plutil -replace CFBundleVersion -string "$version" "$app/Contents/Info.plist"
+plutil -replace SodeDisplayVersion -string \
+  "$("$root/apps/macos/display-version.sh" "$version" "$root")" "$app/Contents/Info.plist"
 
 # 署名した後にファイルを足すと、署名が壊れる。
 if [ -n "${SODE_THIRD_PARTY_NOTICES:-}" ]; then
