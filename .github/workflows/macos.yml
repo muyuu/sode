@@ -10,7 +10,8 @@ on:
 # 呼び出されたときの github.workflow は、呼び出した側の名前になる。使うと、同時に呼ばれた CI どうしが取り消し合う。
 concurrency:
   group: macos-${{ github.ref }}
-  cancel-in-progress: true
+  # 依存のビルドのキャッシュは、main で保存したものだけを、すべての PR で使える。保存するのは、最後まで通ったとき。
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   changes:

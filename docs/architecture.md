@@ -750,7 +750,7 @@ sode は、OS に依存しないコアと、OS ごとのアプリで構成する
   - コアの版を上げるだけの PR: `Cargo.lock` との整合と、版が「数.数.数」であることの確認だけ。版だけとするのは、`core/Cargo.toml` と `Cargo.lock` の `sode-core` の `version` の行のほかに、何も変わっていないとき。判定は `.github/scripts/version-only.sh` が行う。
   - main: 上に加えて、macOS と Windows でのコアのテスト。コアの版を上げるだけの変更では、何も実行しない（判定は `.github/workflows/main-changes.yml`）。版の値は、タグを push したときの Release のビルドで確かめる。
 - PR の CI は `.github/workflows/pr.yml` が選んで呼び、結果を `required` にまとめる。main へのマージは、`required` の成功だけを必須にする。
-- 同じ PR か main に新しいコミットが来ると、実行中の古い CI は取り消す。
+- 同じ PR か main に新しいコミットが来ると、実行中の古い CI は取り消す。main の macOS の CI だけは、最後まで実行する。すべての PR で使う依存のビルドのキャッシュを、main で保存するため。
 - 挙動はコアのテストで確認する。
 - OS 連携のうち判断を含むものは、アプリのテストで確認する。
 - OS 連携は、出荷前にその OS の実機で確認する。
