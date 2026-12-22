@@ -75,6 +75,7 @@ sode は、OS に依存しないコアと、OS ごとのアプリで構成する
 - Swift パッケージ `apps/macos/Sode` に書く。Xcode のプロジェクトは持たない。
   - `Sode`: 実行ファイル。常駐、メニューバーの項目、画面を持つ。
   - `SodeKit`: OS 連携のうち判断を含むものと、画面の状態。OS の API を差し替えられる形で受け取り、テストで確認する。
+  - `SodeTests`: `Sode` の画面のうち、ウインドウを出さずに確かめられるもののテスト。
 - ランチャーに候補を並べる機能は、[プラグイン](#プラグイン)として、別のパッケージに書く。
 - `apps/macos/build-app.sh` が、ビルドして `apps/macos/build/Sode.app` にまとめる。先に `generate-bindings.sh` でバインディングを生成しておく。
 - バンドルの設定は `apps/macos/Sode/Info.plist` に書く。版は、まとめるときにコアの版になる。
