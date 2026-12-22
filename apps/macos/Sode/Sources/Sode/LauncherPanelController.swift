@@ -138,6 +138,7 @@ final class LauncherPanelController: NSObject {
     private func setUpPanel() {
         panel.delegate = self
         panel.onOpenSettings = { [weak self] in self?.openSettings() }
+        panel.onRowKey = { [weak self] index in self?.confirmRow(at: index) }
 
         panel.level = .floating
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
@@ -389,9 +390,14 @@ final class LauncherPanelController: NSObject {
     }
 
     @objc private func rowClicked() {
-        guard tableView.clickedRow >= 0 else { return }
+        confirmRow(at: tableView.clickedRow)
+    }
 
-        launcher.select(index: UInt32(tableView.clickedRow))
+    /// `index` の位置の行を選んで確定する。行が無いときは何もしない。
+    private func confirmRow(at index: Int) {
+        guard state.rows.indices.contains(index) else { return }
+
+        launcher.select(index: UInt32(index))
         confirm()
     }
 }
@@ -528,6 +534,7 @@ extension LauncherPanelController: NSTableViewDataSource, NSTableViewDelegate {
 /// 前面でないアプリのパネルでも、キー入力を受ける。
 private final class LauncherPanel: NSPanel {
     var onOpenSettings: (() -> Void)?
+    var onRowKey: ((_ index: Int) -> Void)?
 
     override var canBecomeKey: Bool { true }
 
@@ -540,7 +547,17 @@ private final class LauncherPanel: NSPanel {
             return true
         }
 
+        if let index = LauncherRowKey.rowIndex(for: event), !isComposing {
+            onRowKey?(index)
+            return true
+        }
+
         return super.performKeyEquivalent(with: event)
+    }
+
+    /// 入力欄で変換中か。
+    private var isComposing: Bool {
+        (firstResponder as? NSTextView)?.hasMarkedText() ?? false
     }
 }
 
