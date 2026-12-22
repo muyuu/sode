@@ -11,7 +11,8 @@ use std::time::SystemTime;
 use crate::{AppCandidate, AppUsageError, app_usage};
 use crate::{Entry, EntryId, HistoryError, history};
 use crate::{
-    LauncherApplication, LauncherFolder, LauncherOutcome, LauncherState, LauncherStores, launcher,
+    LauncherApplication, LauncherFolder, LauncherItem, LauncherOutcome, LauncherState,
+    LauncherStores, launcher,
 };
 use crate::{Snippet, SnippetError, SnippetId, snippets};
 use crate::{SnippetManagerState, snippet_manager};
@@ -436,9 +437,19 @@ impl Launcher {
         self.lock().set_folders(folders);
     }
 
+    /// `plugin_id` のプラグインの候補を `items` にする。ほかのプラグインの候補は変えない。
+    ///
+    /// 同じ強さで一致した候補は、プラグインを最初に渡した順に、その中では `items` の順に並ぶ。
+    /// 候補がまだ無いプラグインも、空で渡しておくと、その順に並ぶ。`plugin_id` に `:` は使えない。
+    ///
+    /// 一覧は変えない。次に入力を変えるか出し直したときに、この候補で並べる。
+    pub fn set_items(&self, plugin_id: String, items: Vec<LauncherItem>) {
+        self.lock().set_items(plugin_id, items);
+    }
+
     /// 最初の状態にする。確定できなかった理由は消える。
     ///
-    /// 前に出したときに、最初の状態の行（アプリ・フォルダ・OS の操作・式の結果）を確定して閉じていれば、
+    /// 前に出したときに、最初の状態の行（アプリ・フォルダ・OS の操作・プラグインの候補・式の結果）を確定して閉じていれば、
     /// そのときの入力を入れ、一覧を絞って先頭を選ぶ。それ以外は、入力を空にする。
     /// 入れた入力は、その次に出すときには残らない。
     pub fn open(&self) {
@@ -447,7 +458,7 @@ impl Launcher {
 
     /// 入力を `query` にして、一覧を絞り直し、先頭を選ぶ。確定できなかった理由は消える。
     ///
-    /// 最初の状態では、アプリと OS の操作を名前で絞り、よく開くものを上に並べる。入力が空の間は
+    /// 最初の状態では、アプリやプラグインの候補などを名前で絞り、よく開くものを上に並べる。入力が空の間は
     /// それらを並べず、キーワードを並べる。入力がキーワードそのもののときは、そのキーワードを
     /// アプリより上に並べる。入力が式のときは、その結果か、結果を出せない理由を、先頭に並べる。
     /// 履歴の一覧では、履歴の検索で絞る。
@@ -474,7 +485,7 @@ impl Launcher {
 
     /// 選ばれている行を確定する。行が無いときは、何もせずに `LauncherOutcome::Nothing` を返す。
     ///
-    /// 確定したアプリと OS の操作は、開いた記録に入れる。記録できなくても確定する。
+    /// 確定したアプリやプラグインの候補などは、開いた記録に入れる。記録できなくても確定する。
     /// 履歴の項目・スニペット・式の結果は、クリップボードに書く内容を返す。
     /// 履歴の項目のファイルが 1 つでも無いとき、画像のデータを読めないときは、何も変えずに
     /// `Nothing` を返し、理由が `state` の `confirmation_failure` に入る。
@@ -814,7 +825,7 @@ mod tests {
         let path = dir.path().join("usage.db");
         let usage = Arc::new(AppUsage::open(path.to_str().unwrap().to_string()).unwrap());
         usage
-            .record("/Applications/Notion.app", SystemTime::now())
+            .record("app:/Applications/Notion.app", SystemTime::now())
             .unwrap();
         let launcher = Launcher::new(history, None, Some(usage));
 

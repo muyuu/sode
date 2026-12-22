@@ -67,11 +67,11 @@ final class KeywordCellView: RowCellView {
     }
 }
 
-/// アプリ・フォルダ・OS の操作の、アイコンと名前。フォルダには、アプリと見分ける印を添える。
+/// アプリ・フォルダ・OS の操作・プラグインの候補の、アイコンと名前。種類を見分ける文字を添えることがある。
 final class ApplicationCellView: RowCellView {
     private let iconView = NSImageView()
     private let nameLabel = NSTextField(labelWithString: "")
-    private let kindLabel = NSTextField(labelWithString: "フォルダ")
+    private let kindLabel = NSTextField(labelWithString: "")
 
     required init() {
         super.init()
@@ -107,23 +107,13 @@ final class ApplicationCellView: RowCellView {
     }
 
     func show(_ application: LauncherApplication) {
-        iconView.image = NSWorkspace.shared.icon(forFile: application.id)
-        nameLabel.stringValue = application.name
-        kindLabel.isHidden = true
-
-        updateColors()
+        show(
+            icon: NSWorkspace.shared.icon(forFile: application.id), name: application.name,
+            kind: nil)
     }
 
     func show(_ folder: LauncherFolder) {
-        // 無いフォルダでは、Finder の一般的なフォルダのアイコンにする。
-        iconView.image =
-            FileManager.default.fileExists(atPath: folder.path)
-            ? NSWorkspace.shared.icon(forFile: folder.path)
-            : NSImage(named: NSImage.folderName)
-        nameLabel.stringValue = folder.name
-        kindLabel.isHidden = false
-
-        updateColors()
+        show(icon: Self.icon(ofFolder: folder.path), name: folder.name, kind: "フォルダ")
     }
 
     func show(_ command: SystemCommand) {
@@ -136,11 +126,35 @@ final class ApplicationCellView: RowCellView {
             case .shutDown: "power"
             case .toggleMute: "speaker.slash"
             }
-        iconView.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
-        nameLabel.stringValue = command.name
-        kindLabel.isHidden = true
+        show(
+            icon: NSImage(systemSymbolName: symbol, accessibilityDescription: nil),
+            name: command.name, kind: nil)
+    }
+
+    func show(_ item: LauncherItem) {
+        let icon =
+            switch item.icon {
+            case .file(let path): NSWorkspace.shared.icon(forFile: path)
+            case .folder(let path): Self.icon(ofFolder: path)
+            case .symbol(let name): NSImage(systemSymbolName: name, accessibilityDescription: nil)
+            }
+        show(icon: icon, name: item.name, kind: item.detail)
+    }
+
+    private func show(icon: NSImage?, name: String, kind: String?) {
+        iconView.image = icon
+        nameLabel.stringValue = name
+        kindLabel.stringValue = kind ?? ""
+        kindLabel.isHidden = kind == nil
 
         updateColors()
+    }
+
+    /// 無いフォルダでは、Finder の一般的なフォルダのアイコンにする。
+    private static func icon(ofFolder path: String) -> NSImage? {
+        FileManager.default.fileExists(atPath: path)
+            ? NSWorkspace.shared.icon(forFile: path)
+            : NSImage(named: NSImage.folderName)
     }
 
     override func updateColors() {

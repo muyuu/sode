@@ -67,6 +67,29 @@ public class LauncherTests
     }
 
     [Fact]
+    public void ランチャーは_プラグインの候補を並べ_確定するとそのプラグインに実行させることになる()
+    {
+        using var store = new TemporaryStore();
+        using var history = History.Open(store.Path);
+        using var launcher = new Launcher(history, null, null);
+        var downloads = new LauncherItem(
+            @"C:\Users\someone\Downloads", "ダウンロード", ["Downloads"], "フォルダ",
+            new LauncherIcon.Folder(@"C:\Users\someone\Downloads"));
+
+        launcher.SetItems("folder", [downloads]);
+        launcher.SetQuery("downl");
+
+        var row = Assert.IsType<LauncherRow.Item>(Assert.Single(launcher.State().Rows));
+        Assert.Equal("folder", row.PluginId);
+        Assert.Equal(downloads.Id, row.ItemValue.Id);
+        Assert.Equal(downloads.Icon, row.ItemValue.Icon);
+        var finished = Assert.IsType<LauncherOutcome.Finished>(launcher.Confirm());
+        var run = Assert.IsType<LauncherAction.Run>(finished.Action);
+        Assert.Equal("folder", run.PluginId);
+        Assert.Equal(downloads.Id, run.Item.Id);
+    }
+
+    [Fact]
     public void ランチャーで無いファイルの項目を確定すると_理由が状態に入る()
     {
         using var store = new TemporaryStore();

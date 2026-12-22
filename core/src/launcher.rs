@@ -23,6 +23,9 @@ pub struct Launcher {
     applications: Vec<LauncherApplication>,
     folders: Vec<LauncherFolder>,
 
+    /// プラグインの id と、その候補。最初に渡された順。
+    items: Vec<(String, Vec<LauncherItem>)>,
+
     /// クリップボードに書くよう返した確定の、書けた後に行うこと。
     pending: Option<Pending>,
 
@@ -102,6 +105,37 @@ pub struct LauncherFolder {
     pub name: String,
 }
 
+/// プラグインが並べる候補。
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct LauncherItem {
+    /// 渡し直しても同じものを指す値。1 つのプラグインの中で重ならない。確定した記録の識別子にもなる。
+    pub id: String,
+
+    /// 一覧に見せる名前。
+    pub name: String,
+
+    /// `name` のほかに、絞り込みで一致させる名前。英語の名前など。
+    pub other_names: Vec<String>,
+
+    /// 名前に添えて見せる、種類などの短い文字。
+    pub detail: Option<String>,
+
+    pub icon: LauncherIcon,
+}
+
+/// 候補のアイコン。
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum LauncherIcon {
+    /// OS が `path` のファイルやアプリに付けているアイコン。
+    File { path: String },
+
+    /// OS が `path` のフォルダに付けているアイコン。フォルダが無いときの見せ方は、アプリが決める。
+    Folder { path: String },
+
+    /// 単色の記号。`name` は、アプリの OS で記号を指す値。
+    Symbol { name: String },
+}
+
 /// ランチャーから行える OS の操作。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum SystemCommand {
@@ -129,6 +163,12 @@ pub enum LauncherRow {
     },
     Command {
         command: SystemCommand,
+    },
+
+    /// `plugin_id` のプラグインの候補。
+    Item {
+        plugin_id: String,
+        item: LauncherItem,
     },
     HistoryEntry {
         entry: Entry,
@@ -219,6 +259,12 @@ pub enum LauncherAction {
 
     /// OS の操作を行う。
     Perform { command: SystemCommand },
+
+    /// `plugin_id` のプラグインに、この候補を実行させる。
+    Run {
+        plugin_id: String,
+        item: LauncherItem,
+    },
 }
 
 /// 確定の結果、呼び出し側が続けて行うこと。
@@ -337,6 +383,7 @@ impl Launcher {
             confirmation_failure: None,
             applications: Vec::new(),
             folders: Vec::new(),
+            items: Vec::new(),
             pending: None,
             retained_query: None,
         };
@@ -371,9 +418,22 @@ impl Launcher {
         self.folders = folders;
     }
 
+    /// `plugin_id` のプラグインの候補を `items` にする。ほかのプラグインの候補は変えない。
+    ///
+    /// 同じ強さで一致した候補は、プラグインを最初に渡した順に、その中では `items` の順に並ぶ。
+    /// 候補がまだ無いプラグインも、空で渡しておくと、その順に並ぶ。`plugin_id` に `:` は使えない。
+    ///
+    /// 一覧は変えない。次に入力を変えるか出し直したときに、この候補で並べる。
+    pub fn set_items(&mut self, plugin_id: String, items: Vec<LauncherItem>) {
+        match self.items.iter_mut().find(|(id, _)| *id == plugin_id) {
+            Some((_, current)) => *current = items,
+            None => self.items.push((plugin_id, items)),
+        }
+    }
+
     /// 最初の状態にする。
     ///
-    /// 前に出したときに、最初の状態の行（アプリ・フォルダ・OS の操作・式の結果）を確定して閉じていれば、
+    /// 前に出したときに、最初の状態の行（アプリ・フォルダ・OS の操作・プラグインの候補・式の結果）を確定して閉じていれば、
     /// そのときの入力を入れ、一覧を絞って先頭を選ぶ。それ以外は、入力を空にする。
     /// 入れた入力は、その次に出すときには残らない。
     pub fn open(&mut self, stores: &mut LauncherStores, now: SystemTime) {
@@ -385,7 +445,7 @@ impl Launcher {
 
     /// 入力を `query` にして、一覧を絞り直し、先頭を選ぶ。確定できなかった理由は消える。
     ///
-    /// 最初の状態では、アプリと OS の操作を名前で絞り、よく開くものを上に並べる。入力が空の間は
+    /// 最初の状態では、アプリやプラグインの候補などを名前で絞り、よく開くものを上に並べる。入力が空の間は
     /// それらを並べず、キーワードを並べる。入力がキーワードそのもののときは、そのキーワードを
     /// アプリより上に並べる。入力が式のときは、その結果か、結果を出せない理由を、先頭に並べる。
     /// 履歴の一覧では、履歴の検索で絞る。
@@ -468,7 +528,7 @@ impl Launcher {
 
     /// 選ばれている行を確定する。行が無いときは、何もせずに [`LauncherOutcome::Nothing`] を返す。
     ///
-    /// 確定したアプリと OS の操作は、開いた記録に入れる。記録できなくても確定する。
+    /// 確定したアプリやプラグインの候補などは、開いた記録に入れる。記録できなくても確定する。
     /// 履歴の項目・スニペット・式の結果は、クリップボードに書く内容を返す。確定は
     /// [`Launcher::complete_confirmation`] で終わる。
     /// 履歴の項目のファイルが 1 つでも無いとき、画像のデータを読めないときは、何も変えずに
@@ -486,13 +546,13 @@ impl Launcher {
             }
 
             LauncherRow::Application { application } => {
-                record_opening(stores, &application.id, now);
+                record_opening(stores, &usage_id("app", &application.id), now);
                 self.retain_query();
                 finished(LauncherAction::OpenApplication { application })
             }
 
             LauncherRow::Folder { folder } => {
-                record_opening(stores, &folder_usage_id(&folder), now);
+                record_opening(stores, &usage_id("folder", &folder.path), now);
                 self.retain_query();
                 finished(LauncherAction::OpenFolder { folder })
             }
@@ -501,6 +561,12 @@ impl Launcher {
                 record_opening(stores, command.usage_id(), now);
                 self.retain_query();
                 finished(LauncherAction::Perform { command })
+            }
+
+            LauncherRow::Item { plugin_id, item } => {
+                record_opening(stores, &usage_id(&plugin_id, &item.id), now);
+                self.retain_query();
+                finished(LauncherAction::Run { plugin_id, item })
             }
 
             LauncherRow::HistoryEntry { entry } => self.confirm_entry(entry, stores.history),
@@ -606,35 +672,8 @@ impl Launcher {
             return keywords.collect();
         }
 
-        let candidates: Vec<AppCandidate> = self
-            .applications
-            .iter()
-            .map(|application| AppCandidate {
-                id: application.id.clone(),
-                names: std::iter::once(&application.name)
-                    .chain(&application.other_names)
-                    .cloned()
-                    .collect(),
-            })
-            .chain(self.folders.iter().map(|folder| {
-                AppCandidate {
-                    id: folder_usage_id(folder),
-                    names: std::iter::once(folder.name.clone())
-                        .chain(last_name(&folder.path))
-                        .collect(),
-                }
-            }))
-            .chain(SystemCommand::ALL.iter().map(|command| {
-                AppCandidate {
-                    id: command.usage_id().to_string(),
-                    names: command
-                        .names()
-                        .iter()
-                        .map(|name| name.to_string())
-                        .collect(),
-                }
-            }))
-            .collect();
+        let (candidates, rows): (Vec<AppCandidate>, Vec<LauncherRow>) =
+            self.candidates().into_iter().unzip();
         let ranked = match stores.app_usage.as_deref() {
             Some(app_usage) => app_usage.rank(&self.query, &candidates, now),
             None => {
@@ -642,29 +681,72 @@ impl Launcher {
                 rank_by_name(&self.query, &names)
             }
         };
-
-        let applications = self.applications.len();
-        let folders = applications + self.folders.len();
-        let matched = ranked.into_iter().map(|index| {
-            if index < applications {
-                LauncherRow::Application {
-                    application: self.applications[index].clone(),
-                }
-            } else if index < folders {
-                LauncherRow::Folder {
-                    folder: self.folders[index - applications].clone(),
-                }
-            } else {
-                LauncherRow::Command {
-                    command: SystemCommand::ALL[index - folders],
-                }
-            }
-        });
+        let matched = ranked.into_iter().map(|index| rows[index].clone());
 
         calculation_rows(&self.query)
             .into_iter()
             .chain(keywords)
             .chain(matched)
+            .collect()
+    }
+
+    /// 名前で絞る行と、絞り込みと並べ替えに使う値。並びは、同じ強さで一致したときに一覧に出す順。
+    fn candidates(&self) -> Vec<(AppCandidate, LauncherRow)> {
+        let applications = self.applications.iter().map(|application| {
+            let candidate = AppCandidate {
+                id: usage_id("app", &application.id),
+                names: names(&application.name, &application.other_names),
+            };
+            let row = LauncherRow::Application {
+                application: application.clone(),
+            };
+            (candidate, row)
+        });
+
+        let folders = self.folders.iter().map(|folder| {
+            let candidate = AppCandidate {
+                id: usage_id("folder", &folder.path),
+                names: std::iter::once(folder.name.clone())
+                    .chain(last_name(&folder.path))
+                    .collect(),
+            };
+            let row = LauncherRow::Folder {
+                folder: folder.clone(),
+            };
+            (candidate, row)
+        });
+
+        // OS の操作をプラグインが渡すアプリで、同じ操作を 2 つ並べない。
+        let has_system_plugin = self.items.iter().any(|(id, _)| id == "system");
+        let commands = SystemCommand::ALL
+            .iter()
+            .filter(|_| !has_system_plugin)
+            .map(|&command| {
+                let candidate = AppCandidate {
+                    id: command.usage_id().to_string(),
+                    names: command.names().iter().map(|n| n.to_string()).collect(),
+                };
+                (candidate, LauncherRow::Command { command })
+            });
+
+        let items = self.items.iter().flat_map(|(plugin_id, items)| {
+            items.iter().map(move |item| {
+                let candidate = AppCandidate {
+                    id: usage_id(plugin_id, &item.id),
+                    names: names(&item.name, &item.other_names),
+                };
+                let row = LauncherRow::Item {
+                    plugin_id: plugin_id.clone(),
+                    item: item.clone(),
+                };
+                (candidate, row)
+            })
+        });
+
+        applications
+            .chain(folders)
+            .chain(commands)
+            .chain(items)
             .collect()
     }
 
@@ -718,9 +800,16 @@ fn record_opening(stores: &mut LauncherStores, id: &str, now: SystemTime) {
     }
 }
 
-/// フォルダを開いた記録に使う識別子。アプリの識別子と同じパスでも、重ならない。
-fn folder_usage_id(folder: &LauncherFolder) -> String {
-    format!("folder:{}", folder.path)
+/// 開いた記録に使う識別子。プラグインが違えば、`id` が同じでも重ならない。
+fn usage_id(plugin_id: &str, id: &str) -> String {
+    format!("{plugin_id}:{id}")
+}
+
+fn names(name: &str, other_names: &[String]) -> Vec<String> {
+    std::iter::once(name)
+        .chain(other_names.iter().map(String::as_str))
+        .map(str::to_string)
+        .collect()
 }
 
 /// `path` の最後の名前。ドライブやボリュームの直下のように、名前の無いパスでは無い。
@@ -778,6 +867,19 @@ mod tests {
         }
     }
 
+    /// `id` も名前も `name` の候補。
+    fn item(name: &str) -> LauncherItem {
+        LauncherItem {
+            id: name.to_string(),
+            name: name.to_string(),
+            other_names: vec![],
+            detail: None,
+            icon: LauncherIcon::Symbol {
+                name: "star".to_string(),
+            },
+        }
+    }
+
     fn png(width: u8, height: u8) -> Vec<u8> {
         let mut png = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR".to_vec();
         png.extend_from_slice(&[0, 0, 0, width, 0, 0, 0, height]);
@@ -798,6 +900,7 @@ mod tests {
             LauncherRow::Application { application } => format!("app:{}", application.name),
             LauncherRow::Folder { folder } => format!("folder:{}", folder.name),
             LauncherRow::Command { command } => format!("system:{command:?}"),
+            LauncherRow::Item { plugin_id, item } => format!("{plugin_id}/{}", item.name),
             LauncherRow::HistoryEntry { entry } => describe_entry(entry),
             LauncherRow::SnippetEntry { snippet } => format!("snippet:{}", snippet.name),
             LauncherRow::OpenSnippetManager => "openSnippetManager".to_string(),
@@ -919,6 +1022,13 @@ mod tests {
 
         fn state(&self) -> LauncherState {
             self.launcher.state()
+        }
+
+        fn set_items(&mut self, plugin_id: &str, names: &[&str]) {
+            self.launcher.set_items(
+                plugin_id.to_string(),
+                names.iter().map(|name| item(name)).collect(),
+            );
         }
 
         /// 一覧の行を、種類が分かる文字列にしたもの。
@@ -1351,6 +1461,186 @@ mod tests {
             fixture.confirm(),
             finished(Some(LauncherAction::OpenFolder { folder: downloads }))
         );
+    }
+
+    // プラグインの候補
+
+    #[test]
+    fn 渡した候補は_名前でも_ほかの名前でも一致する() {
+        let mut fixture = Fixture::new();
+        fixture.launcher.set_items(
+            "folder".to_string(),
+            vec![LauncherItem {
+                other_names: vec!["Downloads".to_string()],
+                ..item("ダウンロード")
+            }],
+        );
+        fixture.open();
+
+        fixture.set_query("ダウンロ");
+        assert_eq!(fixture.shown(), ["folder/ダウンロード"]);
+
+        fixture.set_query("downl");
+        assert_eq!(fixture.shown(), ["folder/ダウンロード"]);
+    }
+
+    #[test]
+    fn 複数のプラグインの候補は_一致の強い順に_1_つの並びになる() {
+        let mut fixture = Fixture::new();
+        fixture.set_items("one", &["Xcode", "Visual Studio Code"]);
+        fixture.set_items("two", &["Codex"]);
+        fixture.open();
+
+        fixture.set_query("code");
+
+        assert_eq!(
+            fixture.shown(),
+            ["two/Codex", "one/Visual Studio Code", "one/Xcode"]
+        );
+    }
+
+    #[test]
+    fn 同じ強さで一致した候補は_プラグインを最初に渡した順に並び_渡し直しても変わらない() {
+        let mut fixture = Fixture::new();
+        fixture.set_items("one", &[]);
+        fixture.set_items("two", &["Notes"]);
+        fixture.set_items("one", &["Notes"]);
+        fixture.open();
+
+        fixture.set_query("notes");
+
+        assert_eq!(fixture.shown(), ["one/Notes", "two/Notes"]);
+    }
+
+    #[test]
+    fn 候補を渡し直すと_そのプラグインの候補だけが_次の入力から入れ替わる() {
+        let mut fixture = Fixture::new();
+        fixture.set_items("one", &["Notes"]);
+        fixture.set_items("two", &["Notion"]);
+        fixture.open();
+        fixture.set_query("no");
+
+        fixture.set_items("one", &["Nova"]);
+        assert_eq!(fixture.shown(), ["one/Notes", "two/Notion"]);
+        fixture.set_query("no");
+
+        assert_eq!(fixture.shown(), ["one/Nova", "two/Notion"]);
+    }
+
+    #[test]
+    fn 入力が空のときは_候補は並ばない() {
+        let mut fixture = Fixture::new();
+        fixture.set_items("one", &["Notes"]);
+
+        fixture.open();
+
+        assert_eq!(fixture.shown(), ["keyword:cb", "keyword:sp"]);
+    }
+
+    #[test]
+    fn 候補を確定すると_閉じて_渡したプラグインに実行させることになる() {
+        let mut fixture = Fixture::new();
+        fixture.set_items("one", &["Notes"]);
+        fixture.set_items("two", &["Notion"]);
+        fixture.open();
+        fixture.set_query("no");
+        fixture.launcher.select_next();
+
+        assert_eq!(
+            fixture.confirm(),
+            finished(Some(LauncherAction::Run {
+                plugin_id: "two".to_string(),
+                item: item("Notion")
+            }))
+        );
+    }
+
+    #[test]
+    fn 確定した候補は_次から上に並び_別のプラグインの同じ識別子の候補には効かない() {
+        let mut fixture = Fixture::new();
+        fixture.set_items("one", &["Notes"]);
+        fixture.set_items("two", &["Nova", "Notes"]);
+        fixture.open();
+        fixture.set_query("no");
+        assert_eq!(fixture.shown(), ["one/Notes", "two/Nova", "two/Notes"]);
+        fixture.launcher.select(2);
+        fixture.confirm();
+
+        fixture.open();
+        fixture.set_query("no");
+
+        assert_eq!(fixture.shown(), ["two/Notes", "one/Notes", "two/Nova"]);
+    }
+
+    #[test]
+    fn 開いた記録を使えないときも_候補は名前で並び_実行できる() {
+        let mut fixture = Fixture::with(Options {
+            has_app_usage: false,
+            ..Options::default()
+        });
+        fixture.set_items("one", &["Notes"]);
+        fixture.open();
+        fixture.set_query("no");
+
+        assert_eq!(fixture.shown(), ["one/Notes"]);
+        assert!(matches!(
+            fixture.confirm(),
+            LauncherOutcome::Finished { action: Some(_) }
+        ));
+    }
+
+    #[test]
+    fn アプリ_フォルダ_OS_の操作を開いた記録は_同じものをプラグインの候補にしても効く() {
+        let mut fixture = Fixture::apps(vec![app("Sleep Cycle")]);
+        fixture
+            .launcher
+            .set_folders(vec![folder("Sleeping", "/Users/someone/Sleeping")]);
+        for (query, times) in [("sleep cycle", 1), ("sleeping", 2), ("スリープ", 3)] {
+            for _ in 0..times {
+                fixture.open();
+                fixture.set_query(query);
+                fixture.confirm();
+            }
+        }
+        fixture.launcher.set_applications(vec![]);
+        fixture.launcher.set_folders(vec![]);
+
+        let with_id = |id: &str, name: &str| LauncherItem {
+            id: id.to_string(),
+            ..item(name)
+        };
+        fixture.launcher.set_items(
+            "app".to_string(),
+            vec![with_id("/Applications/Sleep Cycle.app", "Sleep Cycle")],
+        );
+        fixture.launcher.set_items(
+            "folder".to_string(),
+            vec![with_id("/Users/someone/Sleeping", "Sleeping")],
+        );
+        fixture
+            .launcher
+            .set_items("system".to_string(), vec![with_id("sleep", "Sleep")]);
+        fixture.open();
+        fixture.set_query("sleep");
+
+        assert_eq!(
+            fixture.shown(),
+            ["system/Sleep", "folder/Sleeping", "app/Sleep Cycle"]
+        );
+    }
+
+    #[test]
+    fn 候補を確定して閉じると_次に出したとき_その入力が残る() {
+        let mut fixture = Fixture::new();
+        fixture.set_items("one", &["Notes"]);
+        fixture.open();
+        fixture.set_query("no");
+        fixture.confirm();
+
+        fixture.open();
+
+        assert_eq!(fixture.state().query, "no");
+        assert_eq!(fixture.selected().as_deref(), Some("one/Notes"));
     }
 
     // OS の操作

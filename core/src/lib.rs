@@ -19,8 +19,9 @@ pub use calculation::{Calculation, CalculationError, calculate};
 pub use history::{Content, Entry, EntryId, History, HistoryError};
 pub use launcher::{
     CalculationProblem, ClipboardContent, Launcher, LauncherAction, LauncherApplication,
-    LauncherConfirmationFailure, LauncherEmptyReason, LauncherFolder, LauncherKeyword,
-    LauncherMode, LauncherOutcome, LauncherRow, LauncherState, LauncherStores, SystemCommand,
+    LauncherConfirmationFailure, LauncherEmptyReason, LauncherFolder, LauncherIcon, LauncherItem,
+    LauncherKeyword, LauncherMode, LauncherOutcome, LauncherRow, LauncherState, LauncherStores,
+    SystemCommand,
 };
 pub use names::rank_by_name;
 pub use snippet_manager::{SnippetEditing, SnippetManager, SnippetManagerState, SnippetProblem};
