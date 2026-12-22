@@ -42,15 +42,7 @@ jobs:
 
       - run: apps/macos/generate-bindings.sh
 
-      - run: swift test --package-path apps/macos/SodeCore
-
-      - run: swift test --package-path apps/macos/Sode
-
-      - name: プラグインのテスト
-        run: |
-          for package in plugins/*/macos/*/; do
-            swift test --package-path "$package"
-          done
+      - run: apps/macos/test.sh
 
       - run: apps/macos/build-app.sh
 

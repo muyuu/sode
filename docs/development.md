@@ -39,14 +39,10 @@ apps/macos/generate-bindings.sh
 ```
 
 ```bash
-swift test --package-path apps/macos/SodeCore
+apps/macos/test.sh
 ```
 
-```bash
-swift test --package-path apps/macos/Sode
-```
-
-プラグインのテストは、パッケージごとに実行する。バインディングは要らない。
+1 つのパッケージだけを実行することもできる。プラグインのテストには、バインディングは要らない。
 
 ```bash
 swift test --package-path plugins/app/macos/AppPlugin
